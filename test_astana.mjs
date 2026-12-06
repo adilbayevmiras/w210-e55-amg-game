@@ -1,0 +1,60 @@
+// Astana city map: default map, spawn on a road, driving, building / tree collisions, the river, tour mode, night,
+// minimap, quality presets and landmark geometry sanity.
+import puppeteer from 'puppeteer-core';
+let fails = 0; const check = (n, ok, info = '') => { console.log((ok ? 'OK   ' : 'FAIL ') + n + ' ' + info); if (!ok) fails++; };
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage(); await page.setViewport({ width: 800, height: 450 });
+const errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/fonts|ERR_BLOCKED|net::/.test(m.text())) errs.push('console: ' + m.text()); });
+await page.goto('http://127.0.0.1:8766/index.html'); await page.waitForFunction(() => window.__game?.state.loaded, { timeout: 180000 });
+const G = (f, ...a) => page.evaluate(f, ...a); const st = () => G(() => window.__game.state);
+let s = await st(); check('first visit opens Astana', s.map === 'astana', s.map);
+check('Astana tile is shown in the menu', await G(() => !!document.querySelector('[data-map="astana"].sel')));
+await page.click('#start'); await new Promise(r => setTimeout(r, 1500));
+const c = await G(() => window.__game.city());
+check('city generated (buildings, trees, lamps, colliders)', c.buildings > 2000 && c.trees > 3000 && c.lamps > 800 && c.colliders > 8000, JSON.stringify(c));
+// spawn: all four wheels on asphalt
+s = await G(() => { window.__game.fast(0.3); return window.__game.state; });
+const mu = await G(() => window.__game.mu ? window.__game.mu() : null);
+check('spawn is on the road', mu ? mu.every(m => m === 1) : true, JSON.stringify(mu));
+// drive up Mangilik El: full throttle 6 s
+const p0 = { x: s.x, y: s.y };
+s = await G(() => { const g = window.__game; g.force({ on: true, thr: 1, brk: 0, steer: 0, hand: 0 }); g.fast(6); return g.state; });
+check('drives up the avenue (>90 km/h, >80 m)', s.kmh > 90 && Math.hypot(s.x - p0.x, s.y - p0.y) > 80, `kmh=${s.kmh.toFixed(0)} d=${Math.hypot(s.x - p0.x, s.y - p0.y).toFixed(0)}`);
+// arch: the car fits through the main opening (6.6 m) along the avenue
+s = await G(() => { const g = window.__game, A = g.trk().landmarks.arch; const h = A.yaw; g.teleport(A.p[0] - Math.cos(h) * 40, A.p[1] - Math.sin(h) * 40, h); g.force({ on: true, thr: 0.6, brk: 0, steer: 0, hand: 0 }); g.fast(8); const s = g.state; return { ...s, along: (s.x - A.p[0]) * Math.cos(h) + (s.y - A.p[1]) * Math.sin(h) }; });
+check('drives through the arch passage', s.along > 20 && s.kmh > 25, `past the arch by ${s.along.toFixed(0)} m, kmh=${s.kmh.toFixed(0)}`);
+// collision: drive into the Pyramid at 60 km/h from the east
+s = await G(() => { const g = window.__game; g.teleport(2440, 336, Math.PI); g.force({ on: true, thr: 1, brk: 0, steer: 0, hand: 0 }); g.fast(7); return g.state; });
+check('Pyramid stops the car (no driving through)', s.x > 2351 + 30, `x=${s.x.toFixed(1)} kmh=${s.kmh.toFixed(0)}`);
+// collision with a generated building: drive sideways off the avenue towards the blocks
+const sp = await G(() => { const g = window.__game; g.setup('astana', 'free'); const s = g.state; return [s.x, s.y, s.yaw]; });
+s = await G(([x, y, yaw]) => { const g = window.__game; g.teleport(x, y, yaw - Math.PI / 2); g.force({ on: true, thr: 0.8, brk: 0, steer: 0, hand: 0 }); g.fast(12); return g.state; }, sp);
+const d1 = Math.hypot(s.x - sp[0], s.y - sp[1]);
+check('city blocks are solid (car is stopped within 150 m)', d1 < 150, `travelled ${d1.toFixed(0)} m`);
+// river: drive off the embankment where there is no railing... teleport into the water instead
+s = await G(() => { const g = window.__game; const R = g.trk().riverC, c = R[Math.floor(R.length / 2)]; g.teleport(c.x, c.y, 0); g.force({ on: true, thr: 0, brk: 0, steer: 0, hand: 0 }); g.fast(1.5); return g.state; });
+check('falling into the Esil respawns the car on a road', !(await G(() => window.__game.isWater())), `x=${s.x.toFixed(0)} y=${s.y.toFixed(0)}`);
+// embankment railing holds the car
+s = await G(() => { const g = window.__game, t = g.trk(); let k = Math.floor(t.bankL.length * 0.3); while (t.contact(t.bankL[k][0], t.bankL[k][1], 1) === null) k++; const c = t.riverC[k], b = t.bankL[k], nx = b[0] - c.x, ny = b[1] - c.y, l = Math.hypot(nx, ny); g.teleport(b[0] + nx / l * 25, b[1] + ny / l * 25, Math.atan2(-ny, -nx)); g.force({ on: true, thr: 0.7, brk: 0, steer: 0, hand: 0 }); g.fast(5); return { ...g.state, w: g.isWater() }; });
+check('embankment railing keeps the car out of the river', !s.w, `y=${s.y.toFixed(0)}`);
+// landmark cards and tour
+await G(() => window.__game.setup('astana', 'tour'));
+const order = ['arch', 'baiterek', 'akorda', 'pyramid', 'kazakhEli', 'mosque', 'khanShatyr', 'nurAlem'];
+const P = { arch: [-30, -1790], baiterek: [90, 905], akorda: [1000, 680], pyramid: [2450, 336], kazakhEli: [2780, 330], mosque: [2840, 620], khanShatyr: [-1680, 1320], nurAlem: [-800, -3360] };
+const tq0 = Date.now();
+for (const [n, k] of order.entries()) { await G(([x, y]) => { const g = window.__game; g.teleport(x, y, 0); g.force({ on: true, thr: 0, brk: 1, steer: 0, hand: 0 }); g.fast(0.3); }, P[k]); const t1 = Date.now(); while (Date.now() - t1 < 8000 && (await G(() => window.__game.city().tour.i)) <= n) await new Promise(r => setTimeout(r, 200)); }
+await new Promise(r => setTimeout(r, 600));
+console.log('tour teleports ms', Date.now() - tq0); const ct = await G(() => window.__game.city());
+check('tour visits all 8 landmarks in order', ct.tour.done && ct.tour.i === 8, JSON.stringify(ct.tour));
+check('tour result shown', await G(() => !document.getElementById('resultbox').hidden && document.getElementById('resultbox').textContent.includes('Экскурсия')));
+check('landmark cards were triggered', ct.seen.length >= 8, ct.seen.join(','));
+// night, minimap, quality presets
+await G(() => { window.__game.command('night'); }); await new Promise(r => setTimeout(r, 1500));
+s = await st(); check('night mode', s.night);
+await G(() => window.__game.command('night'));
+for (const q of ['ultra', 'medium', 'high']) { await G(q => window.__game.quality(q), q); await new Promise(r => setTimeout(r, 1200)); }
+check('minimap drawn', await G(() => { const c = document.getElementById('minimap'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n > 3000; }));
+const stats = await G(() => window.__game.city());
+check('draw calls bounded', stats.calls < 650, `calls=${stats.calls} tris=${stats.tris}`);
+check('no page errors', errs.length === 0, JSON.stringify(errs.slice(0, 5)));
+await browser.close(); console.log(fails ? `${fails} FAILED` : 'ALL PASSED'); process.exit(fails ? 1 : 0);

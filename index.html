@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>W210 E55 AMG — дорога</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: night-drive instrument cluster, calm and precise
+   IDEA: the W210's own dashboard — white-on-black gauges, amber tell-tales
+   PICTURE: the live 3D road and the real E55 model fill the screen
+   COLOUR and TYPE: black glass, white figures, AMG red #e3262f, amber #ffb020; Montserrat
+   LAYOUT: speed + gear bottom centre, tell-tales above, pedals right, steering left, switches top */
+:root{--red:#e3262f;--amb:#ffb020;--glass:rgba(10,12,18,.62);--line:rgba(255,255,255,.14)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;background:#000;color:#fff;font:15px/1.4 Montserrat,system-ui,sans-serif;overflow:hidden;touch-action:none}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hud{position:fixed;left:50%;transform:translateX(-50%);bottom:max(14px,env(safe-area-inset-bottom));display:flex;align-items:flex-end;gap:14px;pointer-events:none}
+.cluster{pointer-events:auto;cursor:pointer;background:var(--glass);border:1px solid var(--line);border-radius:22px;padding:10px 18px 12px;min-width:250px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.row{display:flex;align-items:baseline;justify-content:center;gap:12px}
+#spd{font-size:58px;font-weight:900;letter-spacing:-1px;line-height:1;min-width:2.2ch;text-align:right;font-variant-numeric:tabular-nums}
+.unit{font-size:13px;color:#c9d0da;font-weight:600}
+#gear{font-size:30px;font-weight:900;color:#fff;min-width:2.2ch}
+.rpmw{height:8px;background:rgba(255,255,255,.12);border-radius:5px;overflow:hidden;margin:8px 0 4px;position:relative}
+.rpmw::after{content:"";position:absolute;left:88.6%;top:0;bottom:0;right:0;background:rgba(227,38,47,.45)}
+#rpmbar{height:100%;width:0;background:linear-gradient(90deg,#9fd3ff,#fff);border-radius:5px}
+#rpmbar.red{background:var(--red)}
+.sub{display:flex;justify-content:space-between;font-size:12px;color:#c9d0da;font-weight:600;font-variant-numeric:tabular-nums}
+.lamps{display:flex;gap:6px;justify-content:center;margin-top:8px}
+.lamp{font-size:11px;font-weight:800;padding:3px 7px;border-radius:7px;border:1.5px solid rgba(255,255,255,.18);color:rgba(255,255,255,.28)}
+.lamp.on{color:#111;background:var(--amb);border-color:var(--amb)}
+#l-low.on{background:#3ad16b;border-color:#3ad16b}#l-high.on{background:#3d8bff;border-color:#3d8bff;color:#fff}
+#l-left.on,#l-right.on{background:#3ad16b;border-color:#3ad16b}
+.top{position:fixed;top:max(10px,env(safe-area-inset-top));right:10px;left:10px;display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap;pointer-events:none}
+.top button,.pad button{pointer-events:auto}
+button{font:inherit;color:#fff;cursor:pointer}
+.sw{min-width:44px;height:44px;padding:0 10px;border-radius:12px;border:1px solid var(--line);background:var(--glass);font-size:12px;font-weight:800;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.sw.active{background:#fff;color:#111}
+#b-hazard.active{background:var(--red);color:#fff}
+#b-indL.active,#b-indR.active{background:#3ad16b;color:#111}
+.brand{position:fixed;top:max(12px,env(safe-area-inset-top));left:14px;font-weight:900;font-size:14px;letter-spacing:.2px;text-shadow:0 1px 6px #000;pointer-events:none}
+.brand small{display:block;font-weight:600;font-size:11px;color:#d7dde6}
+.pad{position:fixed;bottom:max(16px,env(safe-area-inset-bottom));display:none;gap:12px;align-items:flex-end}
+.pad.l{left:14px}.pad.r{right:14px}
+.pad button{width:78px;height:78px;border-radius:50%;border:1px solid var(--line);background:var(--glass);font-size:26px;font-weight:900;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);touch-action:none}
+.pad button.on{background:rgba(255,255,255,.85);color:#111}
+.pad .gas{width:86px;height:128px;border-radius:24px;font-size:14px}
+.pad .brk{width:96px;height:86px;border-radius:24px;font-size:14px}
+.pad .hb{width:62px;height:62px;font-size:11px}
+@media (pointer:coarse){.pad{display:flex}.hud{bottom:calc(max(16px,env(safe-area-inset-bottom)) + 0px)}}
+body.portrait .hud{bottom:calc(max(16px,env(safe-area-inset-bottom)) + 168px)}
+body.portrait .cluster{min-width:220px}
+body.hud-mini .cluster{background:transparent;border-color:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;min-width:0;padding:2px 10px;text-shadow:0 1px 4px #000,0 0 2px #000}
+body.hud-mini .cluster .rpmw,body.hud-mini .cluster .sub,body.hud-mini .cluster .lamps{display:none}
+body.hud-off .hud{display:none}
+#intro,#help{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 40%,rgba(10,14,24,.55),rgba(0,0,0,.88));z-index:5;padding:20px}
+.card{max-width:520px;width:100%;background:rgba(10,12,18,.86);border:1px solid var(--line);border-radius:24px;padding:26px 24px}
+.card h1{margin:0 0 4px;font-size:clamp(26px,6vw,38px);line-height:1.05;font-weight:900}
+.card p{margin:6px 0;color:#d0d6df}
+.touchhint{display:none}@media (pointer:coarse){.touchhint{display:block}}
+.card .facts{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.card .facts span{font-size:12px;font-weight:700;padding:5px 9px;border:1px solid var(--line);border-radius:9px;color:#e6eaf0}
+#start{margin-top:14px;width:100%;height:54px;border:0;border-radius:16px;background:var(--red);font-size:17px;font-weight:900}
+#start:disabled{background:#444;color:#aaa}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;font-size:13px;color:#d0d6df;margin-top:10px}
+.keys b{color:#fff;font-weight:800;white-space:nowrap}
+#toast{position:fixed;top:72px;left:50%;transform:translateX(-50%);background:rgba(10,12,18,.85);border:1px solid var(--line);padding:9px 16px;border-radius:12px;font-weight:700;font-size:14px;z-index:4;text-align:center;max-width:90vw}
+#offroad{position:fixed;top:118px;left:50%;transform:translateX(-50%);color:var(--amb);font-weight:800;font-size:13px;text-shadow:0 1px 6px #000}
+#err{position:fixed;left:10px;right:10px;top:10px;background:#7a0d12;color:#fff;padding:10px 14px;border-radius:12px;z-index:9;font-size:13px}
+#loading{color:#d0d6df;font-size:13px;margin-top:8px}
+.credit{font-size:11px;color:#8d96a3;margin-top:12px}
+
+.sect{font-size:12px;font-weight:800;color:#aab3bf;margin:14px 0 6px}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.tile{display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.05);min-height:64px}
+.tile b{font-size:15px;font-weight:900}.tile span{font-size:11px;color:#c3cad4;font-weight:600}
+.tile.sel{background:#fff;color:#111}.tile.sel span{color:#444}
+.tiles.cars{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tile.wide{grid-column:1/-1;min-height:58px;background:linear-gradient(100deg,rgba(64,140,210,.35),rgba(230,180,80,.25))}.tile.wide.sel{background:#fff}
+#tourbox{left:150px;top:calc(max(10px,env(safe-area-inset-top)) + 54px);display:flex;gap:10px;align-items:center;max-width:300px}
+#tourbox .tarrow{font-size:30px;color:var(--amb);width:34px;text-align:center;transition:transform .1s linear}
+#tourbox div{display:flex;flex-direction:column;font-size:12px;color:#d0d6df}#tourbox b{font-size:15px;color:#fff}
+#lmcard{left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 60px);display:flex;flex-direction:column;align-items:center;text-align:center;padding:10px 18px;border-color:rgba(242,210,122,.6)}
+#street{position:fixed;left:10px;top:calc(max(10px,env(safe-area-inset-top)) + 192px);z-index:3;font-size:12px;font-weight:800;color:#fff;background:rgba(10,12,18,.62);padding:4px 9px;border-radius:9px;max-width:200px;pointer-events:none;text-shadow:0 1px 2px #000}
+#lmcard b{font-size:20px;font-weight:900;color:#f2d27a}#lmcard span{font-size:12px;color:#d0d6df}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chip{height:40px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.05);font-weight:800;font-size:13px}
+.chip.sel{background:var(--red);border-color:var(--red)}
+.tunebox #tune{display:flex;flex-direction:column;gap:10px;padding:10px 2px 4px}
+.trow{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#c3cad4;font-weight:700}.trow span{display:flex;justify-content:space-between;gap:8px}.trow b{color:#fff}
+.trow input[type=range]{width:100%;accent-color:var(--red);height:28px}.trow.chk{flex-direction:row;align-items:center;gap:8px}.trow.chk input{width:20px;height:20px;accent-color:var(--red)}
+.paints{display:flex;align-items:center;gap:8px}.paint{width:40px;height:40px;border-radius:50%;border:2px solid rgba(255,255,255,.25);background:radial-gradient(circle at 35% 30%,#fff8,var(--c) 45%)}
+.paint.sel{outline:3px solid #fff;outline-offset:2px}.pname{font-size:12px;color:#c3cad4;font-weight:700;margin-left:4px}
+details.kbd{margin-top:12px}details.kbd summary{cursor:pointer;font-size:12px;font-weight:800;color:#aab3bf}
+@media (pointer:coarse){details.kbd{display:none}}
+@media (max-width:560px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#minimap{position:fixed;left:10px;top:calc(max(10px,env(safe-area-inset-top)) + 34px);width:130px;height:130px;background:rgba(10,12,18,.5);border:1px solid var(--line);border-radius:14px;pointer-events:none}
+.panel{position:fixed;background:rgba(10,12,18,.72);border:1px solid var(--line);border-radius:16px;padding:10px 14px;font-variant-numeric:tabular-nums;pointer-events:none}
+#racebox{left:150px;top:calc(max(10px,env(safe-area-inset-top)) + 54px);display:flex;gap:12px;align-items:center}
+#racebox .big{font-size:40px;font-weight:900;line-height:1}#racebox .big small{font-size:16px;color:#aab3bf}
+#racebox div{display:flex;flex-direction:column;font-size:12px;color:#d0d6df}#racebox b{font-size:15px;color:#fff}
+#driftbox{left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 58px);text-align:center;min-width:200px}
+#driftbox .dscore{font-size:34px;font-weight:900;line-height:1.05}#driftbox .dline{font-size:12px;color:#c3cad4;font-weight:700}
+#driftbox.hot{border-color:var(--amb);box-shadow:0 0 18px rgba(255,176,32,.35)}#driftbox.hot .dscore{color:var(--amb)}
+#dragbox{left:10px;top:calc(max(10px,env(safe-area-inset-top)) + 54px);font-size:12px}
+#dragbox table{border-collapse:collapse}#dragbox td,#dragbox th{padding:2px 8px;text-align:right;white-space:nowrap}#dragbox td:first-child{text-align:left;color:#aab3bf}
+#dragbox .dline{font-size:11px;color:var(--amb);margin-top:4px;max-width:240px}
+#count{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);font-size:96px;font-weight:900;text-shadow:0 4px 24px #000;pointer-events:none}
+#resultbox{left:50%;top:40%;transform:translate(-50%,-50%);display:flex;flex-direction:column;gap:4px;text-align:center;padding:18px 22px;pointer-events:auto;z-index:4;min-width:260px}
+#resultbox b{font-size:28px;font-weight:900}#resultbox span{color:#d0d6df}.rbtn{display:flex;gap:8px;margin-top:10px;justify-content:center}
+.rbtn button{height:44px;padding:0 16px;border-radius:12px;border:0;font-weight:800;background:#fff;color:#111}.rbtn button:last-child{background:rgba(255,255,255,.12);color:#fff}
+@media (max-width:1000px),(max-height:500px){
+  #minimap{width:96px;height:96px;top:calc(max(10px,env(safe-area-inset-top)) + 50px)}
+  #racebox{left:auto;right:10px;top:calc(max(10px,env(safe-area-inset-top)) + 50px);padding:6px 10px}#racebox .big{font-size:30px}
+  #dragbox{top:calc(max(10px,env(safe-area-inset-top)) + 50px)}
+  #street{top:calc(max(10px,env(safe-area-inset-top)) + 152px);font-size:11px;max-width:150px}
+  #tourbox{left:auto;right:10px;top:calc(max(10px,env(safe-area-inset-top)) + 50px);padding:6px 10px;max-width:230px}
+  #lmcard{top:calc(max(10px,env(safe-area-inset-top)) + 110px);padding:6px 14px}#lmcard b{font-size:16px}
+  body.lm #toast{top:calc(max(10px,env(safe-area-inset-top)) + 236px)}
+  #driftbox{left:auto;right:10px;transform:none;top:calc(max(10px,env(safe-area-inset-top)) + 50px);padding:6px 12px;min-width:170px}#driftbox .dscore{font-size:26px}
+}
+@media (max-aspect-ratio:1/1){#driftbox{left:50%;right:auto;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 156px)}}
+body.lm #toast{top:calc(max(10px,env(safe-area-inset-top)) + 136px)}
+body.lm #offroad{display:none!important}
+[hidden]{display:none!important}
+.more{display:contents}
+#b-more{display:none}
+.pad .col{display:flex;flex-direction:column;gap:10px;align-items:center}
+#intro,#help{overflow:auto;place-items:start center}
+#intro .card,#help .card{margin:auto}
+@media (pointer:coarse){.keys.kb{display:none}}
+@media (max-width:1000px),(max-height:500px){
+  .top{flex-wrap:nowrap;gap:5px}
+  #b-more{display:inline-block}
+  .more{display:none;position:fixed;top:calc(max(10px,env(safe-area-inset-top)) + 52px);right:10px;flex-direction:column;gap:6px;background:rgba(10,12,18,.9);border:1px solid var(--line);border-radius:14px;padding:8px;pointer-events:auto;z-index:3}
+  .more.open{display:flex}
+  .more .sw{width:150px;text-align:left}
+  .sw{min-width:40px;height:40px;padding:0 8px;font-size:11px}
+  .brand{display:none}
+  #spd{font-size:44px}#gear{font-size:24px}.cluster{min-width:0;padding:8px 14px 10px}
+  .lamp{font-size:9px;padding:2px 5px}.lamps{gap:4px}
+  .pad button{width:68px;height:68px;font-size:22px}
+  .pad .gas{width:78px;height:142px}.pad .brk{width:84px;height:76px;font-size:12px}.pad .hb{width:60px;height:56px;font-size:10px;border-radius:16px}
+  .pad.l{gap:10px}
+}
+@media (max-height:460px){
+  .card{padding:16px}.card h1{font-size:24px}.card .facts{margin:8px 0}
+  .pad button{width:62px;height:62px}.pad .gas{height:120px}.pad .brk{height:62px}.pad .hb{height:46px}
+  #spd{font-size:40px}.cluster{padding:6px 12px 8px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="brand">E55 AMG · W210<small id="odo">0,0 км</small></div>
+
+<div class="top">
+  <button class="sw" id="b-indL" data-cmd="indL" aria-label="Левый поворотник">◀</button>
+  <button class="sw" id="b-hazard" data-cmd="hazard" aria-label="Аварийка">▲</button>
+  <button class="sw" id="b-indR" data-cmd="indR" aria-label="Правый поворотник">▶</button>
+  <button class="sw" id="b-lights" data-cmd="lights">Фары</button>
+  <button class="sw" id="b-high" data-cmd="high">Дальн.</button>
+  <button class="sw" data-cmd="cam">Камера</button>
+  <button class="sw" id="b-more" aria-label="Ещё" aria-expanded="false">⋯</button>
+  <div class="more" id="more">
+    <button class="sw" id="b-night" data-cmd="night">Ночь</button>
+    <button class="sw" id="b-fog" data-cmd="fog">ПТФ</button>
+    <button class="sw" id="b-hud" data-cmd="hud">Панель: полная</button>
+    <button class="sw" id="b-doors" data-cmd="doors">Двери</button>
+    <button class="sw" id="b-trunk" data-cmd="trunk">Багажник</button>
+    <button class="sw" id="b-esp" data-cmd="esp">ESP</button>
+    <button class="sw" data-cmd="hornTap">Сигнал</button>
+    <button class="sw" data-cmd="respawn">На дорогу</button>
+    <button class="sw" data-cmd="restart">Заново</button>
+    <button class="sw" data-cmd="menu">Меню</button>
+    <button class="sw" id="helpbtn">Управление</button>
+  </div>
+</div>
+
+<div class="hud">
+  <div class="cluster">
+    <div class="row"><span id="spd">0</span><span class="unit">км/ч</span><span id="gear">D</span></div>
+    <div class="rpmw"><div id="rpmbar"></div></div>
+    <div class="sub"><span><span id="rpm">650</span> об/мин</span><span id="gl">0,00 g</span></div>
+    <div class="lamps">
+      <span class="lamp" id="l-left">◀</span><span class="lamp" id="l-low">ФАРЫ</span><span class="lamp" id="l-high">ДАЛЬН</span>
+      <span class="lamp" id="l-abs">ABS</span><span class="lamp" id="l-asr">ESP</span><span class="lamp" id="l-esp">ESP OFF</span><span class="lamp" id="l-right">▶</span>
+    </div>
+  </div>
+</div>
+
+<div class="pad l"><button data-hold="left" aria-label="Влево">◀</button><button data-hold="right" aria-label="Вправо">▶</button></div>
+<div class="pad r"><div class="col"><button class="hb" data-hold="hand">РУЧНИК</button><button class="brk" data-hold="down">ТОРМОЗ<br>НАЗАД</button></div><button class="gas" data-hold="up">ГАЗ</button></div>
+
+<canvas id="minimap" width="130" height="130" hidden></canvas>
+<div id="racebox" class="panel" hidden></div>
+<div id="tourbox" class="panel" hidden><div class="tarrow" id="tarrow">➤</div><div><b id="tname"></b><span id="tinfo"></span></div></div>
+<div id="street" hidden></div>
+<div id="lmcard" class="panel" hidden><b id="lmname"></b><span id="lmsub"></span></div>
+<div id="driftbox" class="panel" hidden></div>
+<div id="dragbox" class="panel" hidden></div>
+<div id="count" hidden></div>
+<div id="resultbox" class="panel" hidden></div>
+<div id="offroad" hidden>Вы на траве — сцепление ниже</div>
+<div id="toast" hidden></div>
+<div id="err" hidden></div>
+
+<div id="intro">
+  <div class="card">
+    <h1 id="ctitle">Mercedes-Benz E55 AMG W210</h1>
+    <p id="cdesc">M113 V8 · 354 л.с. · 1710 кг. Физика сверена с замерами Car and Driver и Road &amp; Track.</p>
+    
+    <p class="touchhint">На телефоне: кнопки ◀ ▶ — руль, ГАЗ, ТОРМОЗ (стоя — задний ход), РУЧНИК; переключатели вверху и в меню ⋯.</p>
+    <div class="sect">Машина</div><div class="tiles cars" id="cars"></div>
+    <div class="sect">Карта</div><div class="tiles" id="maps"></div>
+    <div class="sect">Режим</div><div class="chips" id="modes"></div>
+    <div class="sect" id="paintsect">Цвет</div><div class="paints" id="paints"></div>
+    <div class="sect">Гараж — настройка машины</div><div class="chips" id="tunepre"></div>
+    <details class="kbd tunebox"><summary>Настроить вручную</summary><div id="tune"></div></details>
+    <div class="sect">Графика</div><div class="chips" id="quality"></div>
+    <details class="kbd"><summary>Клавиатура</summary><div class="keys">
+      <b>W / ↑</b><span>газ</span><b>S / ↓</b><span>тормоз, на месте — задний ход</span><b>A D / ← →</b><span>руль</span><b>Пробел</b><span>ручник</span>
+      <b>L · K</b><span>фары · дальний</span><b>Q · E · X</b><span>поворотники · аварийка</span><b>O · T</b><span>двери · багажник (на месте)</span>
+      <b>C · N · P · F · V</b><span>камера · ночь · ESP · ПТФ · панель приборов</span><b>H · R · M</b><span>сигнал · на дорогу · меню</span>
+    </div></details>
+    <button id="start" disabled>Загрузка…</button>
+    <div id="loading">Загрузка модели…</div>
+    <div class="credit" id="ccredit">3D-модель: «1998 Mercedes-Benz E55 AMG W210», Romanov_13 (Sketchfab), CC BY 4.0 · Карта Астаны: © участники OpenStreetMap, ODbL</div>
+  </div>
+</div>
+<div id="help" hidden>
+  <div class="card">
+    <h1>Управление</h1>
+    <div class="keys">
+      <b>W / ↑</b><span>газ</span><b>S / ↓</b><span>тормоз; стоя — задний ход</span><b>A D / ← →</b><span>руль</span><b>Пробел</b><span>ручник</span>
+      <b>L</b><span>фары</span><b>K</b><span>дальний</span><b>Q / E</b><span>левый / правый поворотник</span><b>X</b><span>аварийка</span>
+      <b>O</b><span>двери</span><b>T</b><span>багажник</span><b>C</b><span>камера</span><b>N</b><span>день / ночь</span><b>P</b><span>ESP вкл/выкл</span><b>H</b><span>сигнал</span><b>R</b><span>на дорогу</span><b>Esc</b><span>пауза</span>
+    </div>
+    <p style="margin-top:12px">На телефоне — кнопки на экране. Нажмите, чтобы продолжить.</p>
+  </div>
+</div>
+<script src="game.js"></script>
+</body>
+</html>

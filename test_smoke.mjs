@@ -1,0 +1,21 @@
+// Smoke only when tyres spin or slide past grip: none in normal driving / grip cornering, lots in burnout and drift.
+import puppeteer from 'puppeteer-core';
+let fails = 0; const check = (n, ok, info = '') => { console.log((ok ? 'OK   ' : 'FAIL ') + n + ' ' + info); if (!ok) fails++; };
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage(); await page.setViewport({ width: 640, height: 360 });
+await page.goto('http://127.0.0.1:8766/index.html'); await page.waitForFunction(() => window.__game?.state.loaded, { timeout: 120000 });
+await page.click('#start');
+const run = (fn) => page.evaluate(fn);
+let n = await run(() => { const g = window.__game; g.setup('lot', 'free'); g.force({ on: true, thr: 0.35, brk: 0, steer: 0, hand: 0 }); g.fast(8); return g.state.smoke; });
+check('gentle acceleration: no smoke', n === 0, `particles=${n}`);
+n = await run(() => { const g = window.__game; g.force({ on: true, thr: 0.3, brk: 0, steer: 0.06, hand: 0 }); g.fast(5); return { p: g.state.smoke, kmh: g.state.kmh }; });
+check('grip cornering with ESP on: no smoke', n.p === 0, JSON.stringify(n));
+n = await run(() => { const g = window.__game; g.setup('lot', 'free'); g.force({ on: true, thr: 1, brk: 0, steer: 0, hand: 0 }); g.fast(6); return g.state.smoke; });
+check('full throttle launch with ASR on: little or no smoke', n < 60, `particles=${n}`);
+n = await run(() => { const g = window.__game; g.setup('lot', 'free'); g.command('esp'); g.force({ on: true, thr: 1, brk: 1, steer: 0, hand: 0 }); g.fast(3.5); return g.state.smoke; });
+check('burnout (ESP off, brake + throttle): thick smoke', n > 180, `particles=${n}`);
+n = await run(() => { const g = window.__game; g.setup('lot', 'drift'); g.command('esp'); g.force({ on: true, thr: 1, brk: 0, steer: 0, hand: 0 }); g.fast(4.5); g.force({ on: true, thr: 0.6, brk: 0, steer: 0.45, hand: 1 }); g.fast(0.35); g.force({ on: true, thr: 0.85, brk: 0, steer: 0.32, hand: 0 }); g.fast(1.5); return g.state.smoke; });
+check('drift: smoke', n > 150, `particles=${n}`);
+n = await run(() => { const g = window.__game; g.force({ on: true, thr: 0, brk: 0, steer: 0, hand: 0 }); g.fast(6); return g.state.smoke; });
+check('smoke clears after the slide stops', n < 40, `particles=${n}`);
+await browser.close(); console.log(fails ? `${fails} FAILED` : 'ALL PASSED'); process.exit(fails ? 1 : 0);
