@@ -21,14 +21,22 @@ const store = { get(k, d) { try { const v = localStorage.getItem('w210_' + k); r
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.6));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
 renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 const envTex = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environment = envTex;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 3000);
 renderer.info.autoReset = false;
-const gfx = new Graphics(renderer, scene, camera, store.get('quality', 'high'));
+// first launch picks quality from the device: phones and tablets get the light 'Телефон' preset (or 'Средняя' on strong ones)
+const autoQuality = () => {
+  const touch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1, small = Math.min(screen.width, screen.height) < 820;
+  const cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 4;
+  if (touch && small) return cores >= 8 && mem >= 6 ? 'medium' : 'low';
+  if (touch || cores <= 4) return 'medium';
+  return 'high';
+};
+const gfx = new Graphics(renderer, scene, camera, QUALITY[store.get('quality', '')] ? store.get('quality', '') : autoQuality());
 scene.add(gfx.sky); const dayEnv = gfx.bakeEnv();
 const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
 const cubeCam = new THREE.CubeCamera(0.5, 1800, cubeRT); scene.add(cubeCam); let cubeN = 0;
@@ -40,7 +48,7 @@ function updateMirrors() {
   if (!GAME.player) return;
   const vis = GAME.player.vis, live = GAME.cam === 3 && !gfx.fallback;
   vis.setMirrorView(live ? rearRT.texture : null);
-  if (!live || (rearFrame++ % 3)) return;
+  if (!live || (rearFrame++ % (gfx.q === 'low' ? 6 : 3))) return;
   vis.root.updateMatrixWorld(true);
   rearCam.position.set(-0.4, 1.22, 0).applyMatrix4(vis.root.matrixWorld);
   rearCam.lookAt(new THREE.Vector3(-30, 0.9, 0).applyMatrix4(vis.root.matrixWorld));
@@ -49,7 +57,7 @@ function updateMirrors() {
   vis.root.visible = true;
 }
 function updateReflections(car) {
-  if (gfx.q === 'medium') { GAME.player.vis.setEnvMap(null); return; }
+  if (gfx.q === 'medium' || gfx.q === 'low') { GAME.player.vis.setEnvMap(null); return; }
   if (cubeN++ % (gfx.q === 'ultra' ? 6 : 12)) return;
   const vis = GAME.player.vis; vis.root.visible = false; const ss = gfx.sky.scale.x; gfx.sky.scale.setScalar(1600); smoke.points.visible = false;   // smoke right at the cube camera would turn the whole reflection white
   cubeCam.position.set(car.x, 0.9, -car.y); cubeCam.update(renderer, scene); cubeRT.texture.needsPMREMUpdate = true;
@@ -61,7 +69,7 @@ const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x4d5a3a, 1.1);
 const sun = new THREE.DirectionalLight(0xfff1dc, 2.6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 90 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
 scene.add(hemi, sun, sun.target);
-function applyShadowQuality() { const Q = gfx.Q; sun.shadow.mapSize.set(Q.shadow, Q.shadow); Object.assign(sun.shadow.camera, { left: -Q.shadowBox, right: Q.shadowBox, top: Q.shadowBox, bottom: -Q.shadowBox, near: 1, far: 400 }); sun.shadow.camera.updateProjectionMatrix(); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+function applyShadowQuality() { const Q = gfx.Q; sun.castShadow = Q.shadow > 0; if (!Q.shadow) return; sun.shadow.mapSize.set(Q.shadow, Q.shadow); Object.assign(sun.shadow.camera, { left: -Q.shadowBox, right: Q.shadowBox, top: Q.shadowBox, bottom: -Q.shadowBox, near: 1, far: 400 }); sun.shadow.camera.updateProjectionMatrix(); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
 applyShadowQuality();
 function grassTex() {
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#6f8150'; g.fillRect(0, 0, 256, 256);
@@ -97,10 +105,10 @@ const MODES = {
 // ---------- garage ----------
 // ---------- cars ----------
 const CARS = {
-  w210: { spec: SPECS.w210, file: 'car-model.js', glob: '__CAR_GLB', name: 'E55 AMG W210', sub: 'седан · 354 л.с. · АКПП',
+  w210: { spec: SPECS.w210, file: 'car-model.js', glb: 'car.glb', glob: '__CAR_GLB', name: 'E55 AMG W210', sub: 'седан · 354 л.с. · АКПП',
     title: 'Mercedes-Benz E55 AMG W210', desc: 'M113 V8 · 354 л.с. · 1710 кг. Физика сверена с замерами Car and Driver и Road &amp; Track.',
     credit: '3D-модель: «1998 Mercedes-Benz E55 AMG W210», Romanov_13 (Sketchfab), CC BY 4.0' },
-  gt3: { spec: SPECS.gt3, file: 'car-gt3.js', glob: '__CAR_GT3', name: 'AMG GT3 Evo', sub: 'Red Bull · 550 л.с. · слики',
+  gt3: { spec: SPECS.gt3, file: 'car-gt3.js', glb: 'car_gt3.glb', glob: '__CAR_GT3', name: 'AMG GT3 Evo', sub: 'Red Bull · 550 л.с. · слики',
     title: 'Mercedes-AMG GT3 Evo · Red Bull', desc: 'M159 6.2 V8 · 550 л.с. · 1285 кг · секвентальная 6-ступ. · слики и прижимная сила. 0–100 за 3,0 с, около 290 км/ч — по данным Mercedes-AMG Customer Racing.',
     credit: '3D-модель: «Mercedes-AMG GT3 Red Bull Racing», VTX (Sketchfab), CC BY-NC-SA 4.0 (некоммерческое использование, изменена для игры)' },
 };
@@ -194,7 +202,9 @@ function loadModel(id) {
   if (models[id]) return Promise.resolve(models[id]);
   if (modelJobs[id]) return modelJobs[id];
   const C = CARS[id];
-  return modelJobs[id] = new Promise((res, rej) => {
+  const parseBuf = (buf, res, rej) => { const cib = window.createImageBitmap; window.createImageBitmap = undefined;
+    try { new GLTFLoader().parse(buf, '', g => { models[id] = g.scene; res(g.scene); }, e => { delete modelJobs[id]; rej(e); }); } finally { window.createImageBitmap = cib; } };
+  const viaScript = () => new Promise((res, rej) => {
     const sc = document.createElement('script'); sc.src = C.file; sc.async = true;
     sc.onload = () => {
       try {
@@ -206,6 +216,9 @@ function loadModel(id) {
     };
     sc.onerror = () => { delete modelJobs[id]; rej(new Error(C.file + ' не загрузился')); }; document.head.appendChild(sc);
   });
+  return modelJobs[id] = fetch(C.glb).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+    .then(buf => new Promise((res, rej) => parseBuf(buf, res, rej)))
+    .catch(() => viaScript());
 }
 function selectCar(id) {
   if (id === GAME.carId && models[id]) return;
@@ -327,7 +340,7 @@ function setNight(n) {
   scene.environmentIntensity = n ? 0.08 : 0.7; updateButtons();
 }
 function applyView() {
-  const v = GAME.track.view; ground.visible = !GAME.track.ownGround; const vd = { ultra: 9000, high: 7000, medium: 4000 }[gfx.q] || 7000; GAME.viewFar = v ? Math.min(v.far, vd + 1000) : 3000; GAME.track.viewDist = vd;
+  const v = GAME.track.view; ground.visible = !GAME.track.ownGround; const vd = { ultra: 9000, high: 7000, medium: 4000, low: 2200 }[gfx.q] || 7000; GAME.track.lodK = gfx.q === 'low' ? 0.6 : 1; GAME.viewFar = v ? Math.min(v.far, vd + 1000) : 3000; GAME.track.viewDist = vd;
   sky.scale.setScalar(v ? 4 : 1); stars.scale.setScalar(v ? 4 : 1);
   gfx.sky.scale.setScalar(GAME.viewFar * 1.05); clouds.scale.setScalar(GAME.viewFar * 0.82); setNight(GAME.night);
 }
@@ -647,6 +660,11 @@ function frame(now) {
   if (!GAME.night) updateReflections(car); else GAME.player.vis.setEnvMap(null);
   updateMirrors();
   renderer.info.reset(); gfx.render();
+  // adaptive resolution: keep phones near 60 fps (or at least smooth) without the user touching settings
+  { const D = GAME.dyn = GAME.dyn || { t: 0, n: 0, acc: 0 }; const fdt = Math.min(0.25, raw || 0.016); D.acc += fdt; D.n++;
+    if (D.acc > 2) { const fps = D.n / D.acc; D.acc = 0; D.n = 0;
+      if (fps < 42) gfx.setScale((gfx.scale || 1) - (fps < 28 ? 0.15 : 0.08));
+      else if (fps > 57) gfx.setScale((gfx.scale || 1) + 0.05); } }
 }
 
 function updatePanels() {

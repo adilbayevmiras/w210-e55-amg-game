@@ -630,7 +630,7 @@ export class AstanaTrack {
   }
   update(s, car) {
     const t = (performance.now() - this.t0) / 1000;
-    if (car && this.lod) for (const l of this.lod) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r;
+    if (car && this.lod) { const k = this.lodK || 1; for (const l of this.lod) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r * k; }
     if (car && this.lodB) for (const l of this.lodB) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r + (this.viewDist || 7000);
     if (this.water) this.water.userData.time.value = t;
     if (this.crownMat) this.crownMat.userData.time.value = t;
