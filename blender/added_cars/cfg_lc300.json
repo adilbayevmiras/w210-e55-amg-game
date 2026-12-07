@@ -1,0 +1,39 @@
+{
+ "front": "-y",
+ "scale": 100,
+ "cg_a": 1.311,
+ "cg_h": 0.78,
+ "budget": 170000,
+ "tyre": "T:W[1-4]_T:MI_Suspension",
+ "wheel_parts": "_rim:MI_ChangeA|MI_Change_Brake|polySurface[5-8]_T:MI_Logo",
+ "caliper": "polySurface(9|1[0-4]|16|20)_T:MI_Change_Brake",
+ "steer": "SK_Body_Bones",
+ "steer_exclude": "T:MI_Exhaust_030",
+ "paint": "TMI_1350010001",
+ "glass": "TMI_Glass_011",
+ "lens": "TMI_Glass_Light|phong1",
+ "lamps": [
+  {
+   "match": "SM_Light_F.*\\|TMI_Light_011",
+   "role": "head",
+   "outer_y": 0.84
+  },
+  {
+   "match": "SideMirror.*\\|TMI_Light_011",
+   "role": "ind"
+  },
+  {
+   "match": "(SM_Light_B|SK_Trunk).*\\|phong1",
+   "role": "brake"
+  },
+  {
+   "match": "(SM_Light_B|SK_Trunk).*\\|TMI_Light_011",
+   "role": "tail",
+   "outer_y": 0.82
+  },
+  {
+   "match": "SM_Diffuser.*\\|TMI_Light_011",
+   "role": "rev"
+  }
+ ]
+}

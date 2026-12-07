@@ -91,5 +91,19 @@ const check = (name, val, lo, hi) => { const ok = val >= lo && val <= hi; if (!o
   while (t < 30) { const k = Math.floor(t / 0.7) % 4; c.step(DT, k === 1 ? 1 : 0.4, k === 3 ? 1 : 0, Math.sin(t * 1.3) * 0.2, k === 2 ? 1 : 0); maxR = Math.max(maxR, Math.abs(c.r)); t += DT; }
   check('GT3 stress max yaw rate', maxR, 0, 6); check('GT3 stress finite speed', Number.isFinite(c.speed) ? c.speed * 3.6 : 999, 0, 320);
 }
+
+// ---- added cars: published 0-100 / top speed (maker data), braking sanity, stability with random inputs
+for (const [id, lo, hi, vlo, vhi] of [['huracan', 2.9, 3.5, 315, 330], ['camry', 8.4, 9.6, 200, 215], ['tucson', 8.4, 9.6, 192, 205], ['lc300', 6.2, 7.2, 200, 212], ['maybach', 4.5, 5.2, 245, 252]]) {
+  const c = new Car(SPECS[id]); let t = 0, t100 = null;
+  for (let i = 0; i < 0.5 / DT; i++) c.step(DT, 0, 1, 0);
+  while (t < 70) { c.step(DT, 1, 0, 0); t += DT; if (t100 === null && c.vx >= 100 / 3.6) t100 = t; }
+  check(`${id} 0-100 km/h`, t100, lo, hi); check(`${id} top speed km/h`, c.vx * 3.6, vlo, vhi);
+  const b = new Car(SPECS[id]); b.vx = 100 / 3.6; b.w = [b.vx / b.spec.rf, b.vx / b.spec.rf, b.vx / b.spec.rr, b.vx / b.spec.rr]; b.gear = 4; b.rpm = b.rpmOut();
+  let tb = 0; while (b.vx > 0.05 && tb < 20) { b.step(DT, 0, 1, 0); tb += DT; }
+  check(`${id} 100-0 km/h braking m`, b.x, 28, 46);
+  const s = new Car(SPECS[id]); s.esp = false; let ts = 0, maxR = 0;
+  while (ts < 20) { const k = Math.floor(ts / 0.7) % 4; s.step(DT, k === 1 ? 1 : 0.4, k === 3 ? 1 : 0, Math.sin(ts * 1.3) * 0.2, k === 2 ? 1 : 0); maxR = Math.max(maxR, Math.abs(s.r)); ts += DT; }
+  check(`${id} stress finite`, Number.isFinite(s.speed + maxR) ? 1 : 0, 1, 1);
+}
 console.log(fails ? `${fails} FAILED` : 'ALL PASSED');
 process.exit(fails ? 1 : 0);

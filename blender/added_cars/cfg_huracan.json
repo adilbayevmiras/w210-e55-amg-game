@@ -1,0 +1,40 @@
+{
+ "front": "-y",
+ "scale": 1,
+ "cg_a": 1.493,
+ "cg_h": 0.45,
+ "budget": 60000,
+ "tex": 2048,
+ "crop": [
+  -2.4,
+  2.4
+ ],
+ "tyre": "tyres_",
+ "wheel_parts": "^(wheel|Wheel)(FL|FR|BL|BR)_rims|bone_caliper",
+ "caliper": "bone_caliper",
+ "steer": "steer_wheel",
+ "paint": "^Material\\.001$",
+ "glass": "glasses_glass",
+ "lens": "glass_light_back",
+ "lamps": [
+  {
+   "match": "lights_brakes",
+   "role": "brake"
+  },
+  {
+   "match": "lights_reverse",
+   "role": "rev"
+  },
+  {
+   "match": "lights_position_back",
+   "role": "tail",
+   "outer_y": 0.78
+  },
+  {
+   "match": "lights_position_front_and_back",
+   "front": "head",
+   "rear": "tail",
+   "outer_y": 0.8
+  }
+ ]
+}

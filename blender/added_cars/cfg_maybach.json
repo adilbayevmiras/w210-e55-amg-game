@@ -1,0 +1,45 @@
+{
+ "front": "-x",
+ "scale": 1,
+ "cg_a": 1.63,
+ "cg_h": 0.58,
+ "budget": 230000,
+ "drop": "^Object_(6|7|8)$",
+ "tyre": "^Object_(37|38)$",
+ "wheel_parts": "^Object_(29|34|56|57|58|59)$",
+ "caliper": "^Object_(58|59)$",
+ "paint": "Car_Paint_With_Flakes|^Car_paint$",
+ "glass": "^Glass$",
+ "lens": "Red_car_lights_glass",
+ "lamps": [
+  {
+   "match": "^Object_3\\|",
+   "role": "head",
+   "outer_y": 0.74
+  },
+  {
+   "match": "^Object_10\\|",
+   "role": "drl"
+  },
+  {
+   "match": "^Object_2\\|",
+   "role": "ind"
+  },
+  {
+   "match": "^Object_5\\|",
+   "role": "tail",
+   "outer_y": 0.62,
+   "inner_y": 0.42,
+   "inner_role": "rev"
+  },
+  {
+   "match": "^Object_12\\|",
+   "role": "brake"
+  }
+ ],
+ "dec_boost": {
+  "Car_Paint_With_Flakes": 1.5,
+  "^Glass$": 2.0
+ },
+ "planar": 1.0
+}

@@ -31,13 +31,60 @@ export const SPECS = {
     mu: 1.55, slipPeak: 0.09, alphaPeak: 6.0, loadRef: 4500, brakeF: 7200, brakeRear: 0.62, vmax: 400, yawESP: false, rollF: 0.55,
     hp: 550, cgx: 0.0097, steerRatio: 10, pitchDeg: 0.7, rollDeg: 1.1, gearbox: 'seq',
   },
+  // ---- added cars: maker data (power/torque/mass/dimensions/gearbox/0-100/vmax); ratios, Cd·A and grip are fitted so the
+  //      car meets its published 0-100 and top speed (see test_physics.mjs)
+  huracan: {   // Lamborghini Huracán EVO Spyder: 5.2 V10 NA 640 CV @8000, 600 Nm @6500 (>70 % from 1000 rpm), 7-speed LDF dual clutch,
+               // permanent AWD, 1542 kg dry, 43/57, wb 2620, 245/30 R20 + 305/30 R20, 0-100 3.1 s, 0-200 9.3 s, 325 km/h, 100-0 32 m
+    id: 'huracan', name: 'Lamborghini Huracán EVO Spyder', m: 1660, wb: 2.620, a: 2.620 * 0.57, h: 0.45, trackF: 1.668, trackR: 1.620, iz: 2200,
+    cda: 0.36 * 1.95, cla: 0.35, aeroF: 0.4, crr: 0.012, rf: 0.3275, rr: 0.3455, iwf: 1.1, iwr: 1.3, ieng: 0.22,
+    idle: 900, limit: 8500, tqRpm: [0, 1000, 2000, 3000, 4000, 5000, 6000, 6500, 7000, 8000, 8500, 8800], tqNm: [0, 420, 455, 485, 520, 560, 592, 600, 595, 561, 520, 300],
+    gears: [3.13, 2.59, 1.96, 1.57, 1.24, 1.03, 0.86], rev: 2.9, final: 3.84, eta: 0.9, upFull: 8300, shiftTime: 0.1, trans: 'dct', shiftCut: 0.85, launchRpm: 5600,
+    front: 0.36, center: 0.4, mu: 1.24, slipPeak: 0.10, alphaPeak: 7.0, loadRef: 4200, brakeF: 6400, brakeRear: 0.62, vmax: 325, yawESP: true, rollF: 0.56,
+    hp: 640, cgx: 0, steerRatio: 13, pitchDeg: 1.0, rollDeg: 1.6, gearbox: 'dct', upPart0: 2400, upPartK: 3600,
+  },
+  camry: {     // Toyota Camry XV80 2.5 (CIS market): A25A 204 л.с. @6600, ~250 Nm @4000-5000, 8-speed auto, FWD, ~1600 kg, 61/39,
+               // wb 2825, 235/45 R18, 0-100 8.9 s, 210 km/h
+    id: 'camry', name: 'Toyota Camry XV80 2.5', m: 1650, wb: 2.825, a: 2.825 * 0.39, h: 0.54, trackF: 1.580, trackR: 1.590, iz: 2650,
+    cda: 0.28 * 2.25, cla: 0, aeroF: 0.5, crr: 0.011, rf: 0.334, rr: 0.334, iwf: 1.2, iwr: 1.1, ieng: 0.20,
+    idle: 650, limit: 6800, tqRpm: [0, 800, 1500, 2500, 3500, 4000, 5000, 6000, 6600, 7000], tqNm: [0, 160, 195, 222, 240, 248, 250, 232, 217, 150],
+    gears: [5.25, 3.03, 1.95, 1.46, 1.22, 1.00, 0.81, 0.67], rev: 4.0, final: 2.95, eta: 0.88, upFull: 6500, shiftTime: 0.2, trans: 'auto',
+    front: 1.0, mu: 0.98, slipPeak: 0.11, alphaPeak: 7.5, loadRef: 4000, brakeF: 4300, brakeRear: 0.5, vmax: 210, yawESP: true, rollF: 0.62,
+    hp: 204, cgx: 0, steerRatio: 14, pitchDeg: 1.9, rollDeg: 3.6, gearbox: 'auto',
+  },
+  tucson: {    // Hyundai Tucson L 270T (NX4, China LWB): Smartstream 1.5 T-GDi 200 PS, 253 Nm @1500-3500, 7-speed DCT, FWD, ~1560 kg,
+               // wb 2755, 235/55 R19, 0-100 ≈ 8.9 s, ~200 km/h
+    id: 'tucson', name: 'Hyundai Tucson L 270T', m: 1630, wb: 2.755, a: 2.755 * 0.40, h: 0.63, trackF: 1.615, trackR: 1.622, iz: 2700,
+    cda: 0.34 * 2.62, cla: 0, aeroF: 0.5, crr: 0.012, rf: 0.3706, rr: 0.3706, iwf: 1.3, iwr: 1.2, ieng: 0.17,
+    idle: 700, limit: 6500, tqRpm: [0, 900, 1500, 2500, 3500, 4500, 5500, 6000, 6500, 6800], tqNm: [0, 170, 253, 253, 253, 240, 220, 200, 170, 100],
+    gears: [3.64, 2.26, 1.41, 1.02, 0.85, 0.72, 0.62], rev: 3.5, final: 4.40, eta: 0.9, upFull: 6200, shiftTime: 0.15, trans: 'dct', shiftCut: 0.75, launchRpm: 2200,
+    front: 1.0, mu: 0.96, slipPeak: 0.11, alphaPeak: 7.5, loadRef: 4200, brakeF: 4300, brakeRear: 0.5, vmax: 200, yawESP: true, rollF: 0.63,
+    hp: 200, cgx: 0, steerRatio: 14, pitchDeg: 2.3, rollDeg: 4.6, gearbox: 'dct',
+  },
+  lc300: {     // Toyota Land Cruiser 300 VX.R 3.5 TT: V35A-FTS 415 PS @5200, 650 Nm @2000-3600, 10-speed auto, full-time 4WD (Torsen ~40/60),
+               // ~2590 kg, wb 2850, 265/55 R20, 0-100 ≈ 6.7 s, 210 km/h
+    id: 'lc300', name: 'Toyota Land Cruiser 300 VX.R', m: 2700, wb: 2.850, a: 2.850 * 0.46, h: 0.78, trackF: 1.665, trackR: 1.665, iz: 5200,
+    cda: 0.36 * 3.15, cla: 0, aeroF: 0.5, crr: 0.014, rf: 0.40, rr: 0.40, iwf: 2.0, iwr: 2.0, ieng: 0.28,
+    idle: 600, limit: 6000, tqRpm: [0, 800, 1500, 2000, 3600, 4200, 5200, 5800, 6200], tqNm: [0, 380, 560, 650, 650, 630, 560, 500, 300],
+    gears: [4.92, 3.15, 2.35, 1.88, 1.46, 1.19, 1.00, 0.79, 0.64, 0.60], rev: 4.0, final: 3.31, eta: 0.82, upFull: 5700, shiftTime: 0.34, trans: 'auto',
+    front: 0.4, center: 0.25, mu: 0.95, slipPeak: 0.12, alphaPeak: 8.0, loadRef: 5500, brakeF: 7200, brakeRear: 0.55, vmax: 210, yawESP: true, rollF: 0.6,
+    hp: 415, cgx: 0, steerRatio: 16, pitchDeg: 2.8, rollDeg: 5.2, gearbox: 'auto',
+  },
+  maybach: {   // Mercedes-Maybach S 580 4MATIC (Z223): M176 4.0 V8 biturbo 503 PS @5500, 700 Nm @2000-4500, 9G-TRONIC, 4MATIC ~31/69,
+               // ~2400 kg, wb 3396, 255/40 R20 + 285/35 R20, 0-100 4.8 s, 250 km/h (limited)
+    id: 'maybach', name: 'Mercedes-Maybach S 580 4MATIC', m: 2470, wb: 3.396, a: 3.396 * 0.48, h: 0.56, trackF: 1.670, trackR: 1.680, iz: 5300,
+    cda: 0.25 * 2.45, cla: 0, aeroF: 0.5, crr: 0.011, rf: 0.356, rr: 0.354, iwf: 1.5, iwr: 1.6, ieng: 0.26,
+    idle: 600, limit: 6500, tqRpm: [0, 800, 1500, 2000, 4500, 5000, 5500, 6200, 6600], tqNm: [0, 420, 640, 700, 700, 680, 643, 560, 300],
+    gears: [5.35, 3.24, 2.25, 1.64, 1.21, 1.00, 0.87, 0.72, 0.60], rev: 4.8, final: 2.80, eta: 0.87, upFull: 6200, shiftTime: 0.24, trans: 'auto',
+    front: 0.31, center: 0.25, mu: 1.0, slipPeak: 0.11, alphaPeak: 7.5, loadRef: 5000, brakeF: 7000, brakeRear: 0.55, vmax: 250, yawESP: true, rollF: 0.58,
+    hp: 503, cgx: 0, steerRatio: 15, pitchDeg: 1.6, rollDeg: 2.6, gearbox: 'auto',
+  },
 };
 for (const sp of Object.values(SPECS)) sp.wpos = [[sp.a, sp.trackF / 2], [sp.a, -sp.trackF / 2], [-(sp.wb - sp.a), sp.trackR / 2], [-(sp.wb - sp.a), -sp.trackR / 2]];   // wheel offsets from CG
 const W = SPECS.w210;
 export const M = W.m, WB = W.wb, A_F = W.a, B_R = W.wb - W.a, H_CG = W.h, TRACK_F = W.trackF, TRACK_R = W.trackR, IZ = W.iz, CRR = W.crr;
 export const R_F = W.rf, R_R = W.rr, RPM_IDLE = W.idle, RPM_LIMIT = W.limit, GEARS = W.gears, REV = W.rev, FINAL = W.final;
 // garage tuning; the defaults are the stock car (all validation tests run on these)
-export const stockTune = sp => ({ power: 1.0, final: sp.final, lsd: sp.trans === 'seq' ? 0.45 : 0, lock: sp.trans === 'seq' ? 26 : 31, gripF: 1.0, gripR: 1.0, rollF: sp.rollF, hand: 1.0 });
+export const stockTune = sp => ({ power: 1.0, final: sp.final, lsd: sp.trans === 'seq' ? 0.45 : sp.id === 'huracan' ? 0.3 : 0, lock: sp.trans === 'seq' ? 26 : sp.id === 'huracan' ? 28 : sp.id === 'lc300' ? 34 : 31, gripF: 1.0, gripR: 1.0, rollF: sp.rollF, hand: 1.0 });
 export const STOCK_TUNE = stockTune(W);
 
 function interp(x, xs, ys) {
@@ -79,7 +126,7 @@ export class Car {
   }
   get speed() { return Math.hypot(this.vx, this.vy); }
   ratio() { const S = this.spec; return (this.reverse ? -S.rev : S.gears[this.gear - 1]) * this.tune.final; }
-  rpmOut() { return 0.5 * (this.w[2] + this.w[3]) * this.ratio() * 60 / (2 * Math.PI); }
+  rpmOut() { const fr = this.spec.front || 0, wF = 0.5 * (this.w[0] + this.w[1]), wR = 0.5 * (this.w[2] + this.w[3]); return (fr * wF + (1 - fr) * wR) * this.ratio() * 60 / (2 * Math.PI); }
 
   // throttle, brake in [0,1]; steer = road-wheel angle (rad, + = left); hand = handbrake [0,1]
   step(dt, throttle, brake, steer, hand = 0) {
@@ -120,9 +167,12 @@ export class Car {
     const shifting = this.shiftT > 0;
     if (shifting) { this.shiftT -= dt; if (this.shiftT <= S.shiftTime / 2 && this.gear !== this.shiftTo) this.gear = this.shiftTo; }
     const ratio = this.ratio();
-    const wRear = 0.5 * (this.w[2] + this.w[3]);
+    // driveline: fr = share of torque sent to the front axle (0 rear drive, 1 front drive, between = all-wheel drive)
+    const fr = S.front || 0, wF = 0.5 * (this.w[0] + this.w[1]), wR0 = 0.5 * (this.w[2] + this.w[3]);
+    const wRear = fr >= 1 ? wF : fr <= 0 ? wR0 : fr * wF + (1 - fr) * wR0;    // gearbox output speed
     const rpmT = wRear * ratio * 60 / (2 * Math.PI);
-    const slipR = Math.max(this.reverse ? -this.kap[2] : this.kap[2], this.reverse ? -this.kap[3] : this.kap[3]);
+    const ks = i => this.reverse ? -this.kap[i] : this.kap[i];
+    const slipR = Math.max(fr < 1 ? Math.max(ks(2), ks(3)) : -1, fr > 0 ? Math.max(ks(0), ks(1)) * (fr >= 1 ? 1 : 0.9) : -1);
     if (this.esp) {
       const e = slipR - 0.108;
       this.tcInt = Math.min(1, Math.max(0, this.tcInt + e * 9 * dt));
@@ -143,12 +193,12 @@ export class Car {
       }
     }
     let thr = throttle * (1 - this.tcCut);
-    if (shifting) thr *= S.trans === 'seq' ? 0.0 : 0.45;           // sequential: ignition cut during the shift
+    if (shifting) thr *= S.shiftCut ?? (S.trans === 'seq' ? 0.0 : 0.45);   // sequential: ignition cut; dual clutch: almost seamless
     let te = engineTorque(this.rpm, thr, S); if (te > 0) te *= T.power;
     const rtAbs = Math.abs(rpmT);
     let tAxle;
-    if (S.trans === 'seq') {
-      // sequential racing gearbox with a multi-plate clutch: the clutch slips only when pulling away (launch rpm)
+    if (S.trans === 'seq' || S.trans === 'dct') {
+      // sequential racing gearbox / dual-clutch with a multi-plate clutch: the clutch slips only when pulling away (launch rpm)
       this.lockup = true;
       const slip = !this.reverse && this.gear === 1 && rtAbs < S.launchRpm && throttle > 0.05;
       if (slip) {
@@ -184,9 +234,10 @@ export class Car {
       }
     }
     for (let i = 0; i < 4; i++) {
-      const drive = i >= 2 ? tAxle / 2 : 0;
+      const share = i < 2 ? fr : 1 - fr;
+      const drive = tAxle * share / 2;
       let I = i < 2 ? S.iwf : S.iwr;
-      if (i >= 2) I += this.lockup ? S.ieng * ratio * ratio / 2 : 0.15 * ratio * ratio / 2;
+      if (share > 0) I += (this.lockup ? S.ieng : 0.15) * ratio * ratio * share / 2;
       let tq = drive - fxt[i] * rad[i];
       const wi = this.w[i], b = bt[i];
       if (Math.abs(wi) < 1e-3 && Math.abs(tq) < b) { this.w[i] = 0; continue; }
@@ -197,7 +248,11 @@ export class Car {
       this.wang[i] += nw * dt;
     }
     // limited-slip differential: couples the rear wheel speeds (0 = open, 1 = welded)
-    if (T.lsd > 0) { const d = this.w[2] - this.w[3], k = Math.min(0.5, T.lsd * T.lsd * dt * 400); this.w[2] -= d * k; this.w[3] += d * k; }
+    if (T.lsd > 0 && fr < 1) { const d = this.w[2] - this.w[3], k = Math.min(0.5, T.lsd * T.lsd * dt * 400); this.w[2] -= d * k; this.w[3] += d * k; }
+    if (fr > 0 && fr < 1 && S.center) {   // all-wheel drive: the centre coupling pulls the axle speeds together
+      const d = (this.w[0] + this.w[1]) * 0.5 * (S.rf / S.rr) - (this.w[2] + this.w[3]) * 0.5, k = Math.min(0.45, S.center * dt * 60);
+      this.w[0] -= d * k * (1 - fr) * (S.rr / S.rf); this.w[1] -= d * k * (1 - fr) * (S.rr / S.rf); this.w[2] += d * k * fr; this.w[3] += d * k * fr;
+    }
     const axb = Fx / M, ayb = Fy / M;
     this.vx += (axb + this.r * this.vy) * dt;
     this.vy += (ayb - this.r * this.vx) * dt;
@@ -212,7 +267,7 @@ export class Car {
     this.ax += (axb - this.ax) * k; this.ay += (ayb - this.ay) * k;
     // automatic gearbox (forward)
     if (!shifting && !this.reverse) {
-      const up = throttle > 0.9 ? S.upFull : (S.trans === 'seq' ? 3200 + 3500 * throttle : 1900 + 2600 * throttle);
+      const up = throttle > 0.9 ? S.upFull : (S.trans === 'seq' ? 3200 + 3500 * throttle : (S.upPart0 || 1900) + (S.upPartK || 2600) * throttle);
       const cond = this.rpmOut() > up && this.gear < S.gears.length && (throttle > 0.05 || this.rpmOut() > 4500) && brake === 0;
       this.upTimer = cond ? this.upTimer + dt : 0;
       if (cond && (throttle > 0.9 || this.upTimer > 0.6)) { this.shiftTo = this.gear + 1; this.shiftT = S.shiftTime; }

@@ -1,0 +1,42 @@
+{
+ "front": "-y",
+ "scale": 1,
+ "cg_a": 1.102,
+ "cg_h": 0.63,
+ "budget": 170000,
+ "tyre": "^lu_tire",
+ "wheel_parts": "^(Object012\\.001_phong22|Object016_phong14|Cylinder004_chrome|wheel_right_front_logo|Object017_roof|lunquan_rub|25_brake_map|scp001)",
+ "caliper": "brake_map|scp001",
+ "steer": "^(SteeringWheel|Object19634817_2_chrome|Object077_phong14|Object19634814_2_roof)",
+ "paint": "CarPaint|door_paint",
+ "glass": "^(glass|dglass)$",
+ "lens": "light_glass",
+ "lamps": [
+  {
+   "match": "Object19634814_emiss",
+   "role": "drl"
+  },
+  {
+   "match": "^Object030_light_glass",
+   "role": "head",
+   "outer_y": 0.75
+  },
+  {
+   "match": "^Object049",
+   "role": "ind"
+  },
+  {
+   "match": "Rear_L_0",
+   "role": "tail"
+  },
+  {
+   "match": "rear_l_grey",
+   "role": "brake"
+  },
+  {
+   "match": "^Object038_light_glass",
+   "role": "rev",
+   "outer_y": 0.55
+  }
+ ]
+}

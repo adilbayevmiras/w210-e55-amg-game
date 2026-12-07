@@ -7,6 +7,12 @@ export class EngineAudio {
   static PROFILES = {
     w210: { mix: [0.55, 0.35, 0.12, 0.18], gain: 0.16, lp0: 260, lpT: 2200, lpR: 0.12, rpmN: 6000, intake: 0.05, wob: 0.12 },
     gt3: { mix: [0.62, 0.2, 0.08, 0.34], gain: 0.22, lp0: 420, lpT: 3600, lpR: 0.18, rpmN: 7300, intake: 0.09, wob: 0.05 },
+    // ord = firings per crank revolution (cylinders / 2): V10 5, V8 4, V6 3, inline-4 2
+    huracan: { ord: 5, mix: [0.66, 0.16, 0.05, 0.4], gain: 0.21, lp0: 480, lpT: 4200, lpR: 0.22, rpmN: 8300, intake: 0.11, wob: 0.03 },   // 5.2 V10 NA, even firing, screams to 8500
+    camry: { ord: 2, mix: [0.5, 0.42, 0.1, 0.12], gain: 0.09, lp0: 220, lpT: 1500, lpR: 0.1, rpmN: 6500, intake: 0.06, wob: 0.02 },        // 2.5 inline-4, quiet sedan
+    tucson: { ord: 2, mix: [0.48, 0.4, 0.12, 0.1], gain: 0.085, lp0: 210, lpT: 1300, lpR: 0.09, rpmN: 6200, intake: 0.08, wob: 0.02 },     // 1.5 T-GDi inline-4, turbo hush
+    lc300: { ord: 3, mix: [0.56, 0.32, 0.14, 0.14], gain: 0.13, lp0: 240, lpT: 1800, lpR: 0.1, rpmN: 5600, intake: 0.07, wob: 0.06 },      // 3.5 twin-turbo V6
+    maybach: { ord: 4, mix: [0.52, 0.36, 0.14, 0.1], gain: 0.075, lp0: 200, lpT: 1200, lpR: 0.08, rpmN: 6000, intake: 0.03, wob: 0.05 },   // biturbo V8 behind double glazing
   };
   setProfile(id) {
     this.prof = EngineAudio.PROFILES[id] || EngineAudio.PROFILES.w210;
@@ -44,11 +50,11 @@ export class EngineAudio {
     this.hornG = c.createGain(); this.hornG.gain.value = 0; const hf = c.createBiquadFilter(); hf.type = 'lowpass'; hf.frequency.value = 2200;
     for (const f of [415, 505]) { const o = c.createOscillator(); o.type = 'square'; o.frequency.value = f; o.connect(this.hornG); o.start(); }
     this.hornG.connect(hf); hf.connect(this.master);
-    this.setProfile(this.prof === EngineAudio.PROFILES.gt3 ? 'gt3' : 'w210');
+    this.setProfile(Object.keys(EngineAudio.PROFILES).find(k => EngineAudio.PROFILES[k] === this.prof) || 'w210');
   }
   update(rpm, thr, speed, slip) {
     if (!this.ctx) return;
-    const t = this.ctx.currentTime, f = Math.max(20, rpm / 60 * 4);
+    const t = this.ctx.currentTime, f = Math.max(20, rpm / 60 * (this.prof.ord || 4));
     for (const s of this.oscs) s.o.frequency.setTargetAtTime(f * s.mult, t, 0.015);
     const load = 0.25 + 0.75 * thr, Pp = this.prof;
     this.eng.gain.setTargetAtTime(Pp.gain * load * (0.55 + 0.45 * Math.min(rpm / Pp.rpmN, 1.1)), t, 0.05);

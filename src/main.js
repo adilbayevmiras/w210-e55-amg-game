@@ -4,7 +4,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { Car, G, SPECS, stockTune } from './physics.js';
 import { MAPS } from './tracks.js';
 import { EngineAudio } from './audio.js';
-import { CarVisual, PAINTS } from './carvisual.js';
+import { CarVisual, paintsOf } from './carvisual.js';
+import { META } from './carmeta.js';
 import { Smoke } from './smoke.js';
 import { Bot } from './bot.js';
 import { Graphics, QUALITY, cloudDome } from './gfx.js';
@@ -111,7 +112,23 @@ const CARS = {
   gt3: { spec: SPECS.gt3, file: 'car-gt3.js', glb: 'car_gt3.glb', glob: '__CAR_GT3', name: 'AMG GT3 Evo', sub: 'Red Bull · 550 л.с. · слики',
     title: 'Mercedes-AMG GT3 Evo · Red Bull', desc: 'M159 6.2 V8 · 550 л.с. · 1285 кг · секвентальная 6-ступ. · слики и прижимная сила. 0–100 за 3,0 с, около 290 км/ч — по данным Mercedes-AMG Customer Racing.',
     credit: '3D-модель: «Mercedes-AMG GT3 Red Bull Racing», VTX (Sketchfab), CC BY-NC-SA 4.0 (некоммерческое использование, изменена для игры)' },
+  huracan: { spec: SPECS.huracan, file: 'car-huracan.js', glb: 'car_huracan.glb', glob: '__CAR_HURACAN', name: 'Huracán EVO Spyder', sub: 'V10 · 640 л.с. · полный привод',
+    title: 'Lamborghini Huracán EVO Spyder', desc: '5.2 V10 без турбин · 640 л.с. · 600 Нм · робот 7 DCT · полный привод · 0–100 за 3,1 с, 325 км/ч — по данным Lamborghini.',
+    credit: '3D-модель: «lamborghini huracan lp 640-4 evo spyder», amogusstrikesback2 (Sketchfab), CC BY 4.0 (изменена для игры)' },
+  maybach: { spec: SPECS.maybach, file: 'car-maybach.js', glb: 'car_maybach.glb', glob: '__CAR_MAYBACH', name: 'Maybach S 580', sub: 'V8 битурбо · 503 л.с. · 4MATIC',
+    title: 'Mercedes-Maybach S 580 4MATIC (Z223)', desc: '4.0 V8 битурбо · 503 л.с. · 700 Нм · 9G-TRONIC · 4MATIC · 2,4 т · 0–100 за 4,8 с, 250 км/ч (ограничено) — по данным Mercedes-Benz.',
+    credit: '3D-модель: «Mercedes-Benz Maybach 2022», Mpgs Studios (Sketchfab), CC BY 4.0 (изменена для игры)' },
+  lc300: { spec: SPECS.lc300, file: 'car-lc300.js', glb: 'car_lc300.glb', glob: '__CAR_LC300', name: 'Land Cruiser 300', sub: 'VX.R · V6 3.5 TT · 415 л.с. · 4WD',
+    title: 'Toyota Land Cruiser 300 VX.R', desc: '3.5 V6 твин-турбо · 415 л.с. · 650 Нм · АКПП 10 · постоянный полный привод · 2,6 т · 0–100 за 6,7 с — по данным Toyota.',
+    credit: '3D-модель: «2022 Toyota Land Cruiser 300 VX.R», Ddiaz Design (Sketchfab), CC BY-NC-SA 4.0 (некоммерческое использование, изменена для игры)' },
+  camry: { spec: SPECS.camry, file: 'car-camry.js', glb: 'car_camry.glb', glob: '__CAR_CAMRY', name: 'Camry V80', sub: '2.5 · 204 л.с. · АКПП 8',
+    title: 'Toyota Camry XV80 2.5', desc: 'A25A 2.5 · 204 л.с. · 250 Нм · АКПП 8 · передний привод · 0–100 за 8,9 с, 210 км/ч — по данным Toyota для рынка СНГ.',
+    credit: '3D-модель: «toyota camry v80», s122 (Sketchfab), CC BY 4.0 (изменена для игры)' },
+  tucson: { spec: SPECS.tucson, file: 'car-tucson.js', glb: 'car_tucson.glb', glob: '__CAR_TUCSON', name: 'Tucson L 270T', sub: '1.5 T-GDi · 200 л.с. · DCT 7',
+    title: 'Hyundai Tucson L 270T (NX4)', desc: 'Smartstream 1.5 T-GDi · 200 л.с. · 253 Нм · робот 7 DCT · передний привод · 0–100 около 8,9 с, около 200 км/ч.',
+    credit: '3D-модель: «2022 Hyundai Tucson L 270T», Ddiaz Design (Sketchfab), CC BY-NC-SA 4.0 (некоммерческое использование, изменена для игры)' },
 };
+for (const [id, mt] of Object.entries(META)) if (SPECS[id]) SPECS[id].cgx = mt.cgx;   // CG offset from the model origin, measured in the Blender rig
 // ---------- garage ----------
 const PRESETS_BY_CAR = {
   w210: {
@@ -123,6 +140,31 @@ const PRESETS_BY_CAR = {
     drift: { power: 1.15, final: 3.6, lsd: 0.9, lock: 52, gripF: 1.0, gripR: 0.6, rollF: 0.64, hand: 2.2, espOff: true },
     grip: { power: 1.0, final: 3.2, lsd: 0.5, lock: 26, gripF: 1.05, gripR: 1.05, rollF: 0.53, hand: 1.0, espOff: false },
     drag: { power: 1.25, final: 3.45, lsd: 0.7, lock: 26, gripF: 1.0, gripR: 1.15, rollF: 0.55, hand: 1.0, espOff: false },
+  },
+  huracan: {   // AWD: a drift set-up locks the rear, softens rear grip and adds lock
+    drift: { power: 1.2, final: 4.0, lsd: 0.9, lock: 50, gripF: 1.05, gripR: 0.74, rollF: 0.64, hand: 2.2, espOff: true },
+    grip: { power: 1.0, final: 3.84, lsd: 0.35, lock: 28, gripF: 1.1, gripR: 1.1, rollF: 0.55, hand: 1.0, espOff: false },
+    drag: { power: 1.3, final: 4.1, lsd: 0.7, lock: 28, gripF: 1.0, gripR: 1.15, rollF: 0.56, hand: 1.0, espOff: false },
+  },
+  maybach: {
+    drift: { power: 1.3, final: 3.2, lsd: 0.85, lock: 52, gripF: 1.05, gripR: 0.72, rollF: 0.66, hand: 2.2, espOff: true },
+    grip: { power: 1.15, final: 2.8, lsd: 0.4, lock: 36, gripF: 1.1, gripR: 1.1, rollF: 0.56, hand: 1.0, espOff: false },
+    drag: { power: 1.5, final: 3.1, lsd: 0.7, lock: 36, gripF: 1.0, gripR: 1.15, rollF: 0.58, hand: 1.0, espOff: false },
+  },
+  lc300: {
+    drift: { power: 1.3, final: 3.6, lsd: 0.8, lock: 48, gripF: 1.05, gripR: 0.7, rollF: 0.64, hand: 2.2, espOff: true },
+    grip: { power: 1.1, final: 3.31, lsd: 0.4, lock: 36, gripF: 1.08, gripR: 1.08, rollF: 0.58, hand: 1.0, espOff: false },
+    drag: { power: 1.4, final: 3.7, lsd: 0.7, lock: 36, gripF: 1.0, gripR: 1.12, rollF: 0.58, hand: 1.0, espOff: false },
+  },
+  camry: {     // front drive: drifts are handbrake-and-lift slides, so the rear tyres go hard
+    drift: { power: 1.3, final: 3.3, lsd: 0.5, lock: 50, gripF: 1.1, gripR: 0.62, rollF: 0.5, hand: 2.5, espOff: true },
+    grip: { power: 1.1, final: 3.1, lsd: 0.3, lock: 36, gripF: 1.1, gripR: 1.1, rollF: 0.6, hand: 1.0, espOff: false },
+    drag: { power: 1.5, final: 3.4, lsd: 0.6, lock: 36, gripF: 1.15, gripR: 1.0, rollF: 0.6, hand: 1.0, espOff: false },
+  },
+  tucson: {
+    drift: { power: 1.3, final: 4.8, lsd: 0.5, lock: 50, gripF: 1.1, gripR: 0.62, rollF: 0.5, hand: 2.5, espOff: true },
+    grip: { power: 1.1, final: 4.5, lsd: 0.3, lock: 36, gripF: 1.1, gripR: 1.1, rollF: 0.6, hand: 1.0, espOff: false },
+    drag: { power: 1.5, final: 5.0, lsd: 0.6, lock: 36, gripF: 1.15, gripR: 1.0, rollF: 0.6, hand: 1.0, espOff: false },
   },
 };
 const tunePresets = id => { const P = PRESETS_BY_CAR[id]; return { stock: ['Сток', { ...stockTune(CARS[id].spec), espOff: false }], drift: ['Дрифт', P.drift], grip: ['Трек', P.grip], drag: ['Драг', P.drag] }; };
@@ -166,13 +208,13 @@ function setupSession(mapId = GAME.mapId, mode = GAME.mode, paint = GAME.paint) 
   for (const e of GAME.ents) e.vis.remove(scene); GAME.ents = [];
   smoke.clear(); clearSkids();
   const T = MAPS[mapId]; GAME.track = new T(scene);
-  const pHex = PAINTS[paint].hex;
+  const PAINTS = paintsOf(GAME.carId), pHex = PAINTS[paint].hex;
   GAME.player = makeEnt(pHex, false, true);
   const withBot = mode === 'race';
   if (withBot) {
     const bp = PAINTS[(paint + 1) % PAINTS.length].hex;
     const b = makeEnt(bp, true, false);
-    const gk = GAME.carId === 'gt3' ? 1.7 : 1;   // the bot drives the same car as the player: slicks + aero corner and brake far harder
+    const gk = GAME.carId === 'gt3' ? 1.7 : GAME.carId === 'huracan' ? 1.25 : 1;   // the bot drives the same car as the player: slicks + aero corner and brake far harder
     b.ai = new Bot(GAME.track, mapId === 'drag' ? { latG: 0.8 * gk, brakeG: 0.85 * gk } : { latG: 0.82 * gk, brakeG: 0.82 * gk, laneOffset: 2.8 });
     b.react = 0.22 + Math.random() * 0.2;
   }
@@ -251,7 +293,7 @@ function buildMenu() {
   $('quality').innerHTML = Object.entries(QUALITY).map(([id, q]) => `<button class="chip${id === gfx.q ? ' sel' : ''}" data-q="${id}">${q.label}</button>`).join('');
   $('quality').querySelectorAll('[data-q]').forEach(b => b.onclick = () => { gfx.setQuality(b.dataset.q); store.set('quality', b.dataset.q); applyShadowQuality(); resize(); if (GAME.track) applyView(); buildMenu(); });
   $('modes').innerHTML = MODES[GAME.mapId].map(([id, n]) => `<button class="chip${id === GAME.mode ? ' sel' : ''}" data-mode="${id}">${n}</button>`).join('');
-  $('paints').innerHTML = PAINTS.map((p, i) => `<button class="paint${i === GAME.paint ? ' sel' : ''}" data-paint="${i}" title="${p.name}" style="--c:#${p.hex.toString(16).padStart(6, '0')}"></button>`).join('') + `<span class="pname">${PAINTS[GAME.paint].name}</span>`;
+  $('paints').innerHTML = paintsOf(GAME.carId).map((p, i) => `<button class="paint${i === GAME.paint ? ' sel' : ''}" data-paint="${i}" title="${p.name}" style="--c:#${p.hex.toString(16).padStart(6, '0')}"></button>`).join('') + `<span class="pname">${paintsOf(GAME.carId)[GAME.paint].name}</span>`;
   $('maps').querySelectorAll('[data-map]').forEach(b => b.onclick = () => { GAME.mapId = b.dataset.map; GAME.mode = MODES[GAME.mapId][0][0]; buildMenu(); });
   $('modes').querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { GAME.mode = b.dataset.mode; buildMenu(); });
   $('paints').querySelectorAll('[data-paint]').forEach(b => b.onclick = () => { GAME.paint = +b.dataset.paint; buildMenu(); });
@@ -297,7 +339,7 @@ function command(c) {
     case 'indL': GAME.ind = GAME.ind === -1 ? 0 : -1; GAME.hazard = false; GAME.indYaw = null; break;
     case 'indR': GAME.ind = GAME.ind === 1 ? 0 : 1; GAME.hazard = false; GAME.indYaw = null; break;
     case 'hazard': GAME.hazard = !GAME.hazard; break;
-    case 'cam': GAME.cam = (GAME.cam + 1) % CAMS.length; if (CAMS[GAME.cam].free) { FREE.head = GAME.player.car.yaw; freeReset(); } toast(CAMS[GAME.cam].name); break;
+    case 'cam': do GAME.cam = (GAME.cam + 1) % CAMS.length; while (CAMS[GAME.cam][GAME.carId]?.skip); if (CAMS[GAME.cam].free) { FREE.head = GAME.player.car.yaw; freeReset(); } toast(CAMS[GAME.cam].name); break;
     case 'doors': if (!P.vis.parts.Door_LF) { toast('У гоночной GT3 двери в этой модели не открываются'); break; } if (slow || P.vis.doors) { P.vis.doors = !P.vis.doors; audio.thud(); } else toast('Двери — только на месте'); break;
     case 'trunk': if (!P.vis.parts.Trunk) { toast('У GT3 в этой модели багажник не открывается'); break; } if (slow || P.vis.trunk) { P.vis.trunk = !P.vis.trunk; audio.thud(); } else toast('Багажник — только на месте'); break;
     case 'night': setNight(!GAME.night); break;
@@ -382,6 +424,14 @@ const CAMS = [
   { name: 'Камера: кино', orbit: true, fov: 45 },
   { name: 'Свободная камера: тяни пальцем, щипок — зум', free: true, fov: 55 },
 ];
+// added cars: hood, cockpit and wheel cameras from the rig geometry (eye ~0.58 m behind and 0.26 m above the steering-wheel hub)
+for (const [id, mt] of Object.entries(META)) {
+  const B = mt.box, cg = mt.cgx, hood = [B[1] * 0.45 - cg, 0.78 * B[3] + 0.1, 0];
+  CAMS[2][id] = { off: hood, look: [12, hood[1] - 0.3, 0] };
+  if (mt.steer) { const c = mt.steer.c, eye = [c[0] - 0.58 - cg, c[1] + 0.26, c[2]]; CAMS[3][id] = { off: eye, look: [6, eye[1] - 0.16, c[2]] }; }
+  else CAMS[3][id] = { skip: true };   // the model has no cabin
+  CAMS[4][id] = { off: [0.6, 0.45, -(B[2] / 2 + 0.18)], look: [6, 0.35, -(B[2] / 2 - 0.15)] };
+}
 // free camera: drag to orbit around the car, pinch / wheel to zoom, double tap resets
 const FREE = { yaw: Math.PI, pitch: 0.28, dist: 7.5, head: 0, drag: false };
 function freeReset() { FREE.yaw = Math.PI; FREE.pitch = 0.28; FREE.dist = 7.5; }
@@ -407,6 +457,7 @@ function freeReset() { FREE.yaw = Math.PI; FREE.pitch = 0.28; FREE.dist = 7.5; }
 }
 const camPos = new THREE.Vector3(-8, 3, 0), camLook = new THREE.Vector3();
 function updateCamera(dt, t) {
+  if (CAMS[GAME.cam][GAME.carId]?.skip) GAME.cam = 0;
   const car = GAME.player.car, vis = GAME.player.vis, c0 = CAMS[GAME.cam], c = c0[GAME.carId] ? { ...c0, ...c0[GAME.carId] } : c0;
   const cy = Math.cos(car.yaw), sy = Math.sin(car.yaw), cx = car.x, cz = -car.y;
   const toWorld = o => new THREE.Vector3(cx + o[0] * cy + o[2] * sy, o[1], cz - o[0] * sy + o[2] * cy);
@@ -629,7 +680,7 @@ function frame(now) {
   // indicators auto-cancel after the turn
   if (GAME.ind && !GAME.hazard) { if (GAME.indYaw == null) GAME.indYaw = car.yaw; if (Math.abs(car.yaw - GAME.indYaw) > 0.5 && Math.abs(car.steer) < 0.01) { GAME.ind = 0; GAME.indYaw = null; updateButtons(); } } else GAME.indYaw = null;
   for (const e of GAME.ents) {
-    const braking = e.ctl.brk > 0.05 && e.car.speed > 0.2 || (!e.isBot && (e.car.reverse ? input.up : input.down) && e.car.speed < 0.2) || (e.isBot && GAME.phase === 'count');
+    const braking = e.ctl.brk > 0.05 && e.car.speed > 0.2 || (!e.isBot && (e.car.reverse ? input.up : input.down) && e.car.speed < 0.2) || (!e.isBot && forced.on && forced.brk > 0.05) || (e.isBot && GAME.phase === 'count');
     const lights = e.isBot ? GAME.night : GAME.lights;
     e.vis.update(e.car, dt, { lights, high: !e.isBot && GAME.high, indL: !e.isBot && (GAME.hazard || GAME.ind === -1), indR: !e.isBot && (GAME.hazard || GAME.ind === 1), braking, night: GAME.night, fog: !e.isBot && GAME.fog }, GAME.simT);
     // skid marks
@@ -748,6 +799,7 @@ window.__game = {
       result: GAME.result ? { bot: GAME.result.winner.isBot, t: GAME.result.t } : null, falseStart: !!GAME.falseStart };
   },
   start() { startGame(); },
+  setCam(i) { GAME.cam = i; }, cams: () => CAMS.map((c, i) => ({ i, name: c.name, skip: !!c[GAME.carId]?.skip })),
   pick(nx, ny) {   // debug: which car mesh is under a screen point (NDC)
     const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(nx, ny), camera);
     const inv = GAME.player.vis.root.matrixWorld.clone().invert(); return rc.intersectObject(GAME.player.vis.root, true).slice(0, 4).map(h => ({ p: h.point.clone().applyMatrix4(inv).toArray().map(x => +x.toFixed(3)), nrm: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).transformDirection(inv).toArray().map(x => +x.toFixed(3)) : null, uv: h.uv ? [h.uv.x, h.uv.y].map(x => +x.toFixed(3)) : null, n: h.object.name, m: (Array.isArray(h.object.material) ? h.object.material[0] : h.object.material).name || h.object.material.type, op: h.object.material.opacity, tr: h.object.material.transparent, d: +h.distance.toFixed(2) }));

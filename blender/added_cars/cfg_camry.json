@@ -1,0 +1,49 @@
+{
+ "front": "-x",
+ "scale": 1,
+ "cg_a": 1.102,
+ "cg_h": 0.55,
+ "budget": 170000,
+ "tyre": "^Object_(79|80|85|86)$",
+ "wheel_parts": "^Object_(76|77|78|82|83|84)$",
+ "caliper": "^Object_(78|84)$",
+ "paint": "^BODY",
+ "glass": "^GLASS\\.001$",
+ "lens": "^GLASS1|^EGLASS|^RGLASS|^RVGLASS",
+ "lamps": [
+  {
+   "match": "^Object_44\\|",
+   "role": "drl",
+   "outer_y": 0.62
+  },
+  {
+   "match": "^Object_50\\|",
+   "role": "head"
+  },
+  {
+   "match": "^Object_28\\|",
+   "role": "ind"
+  },
+  {
+   "match": "^Object_72\\|",
+   "role": "tail"
+  },
+  {
+   "match": "^Object_18\\|",
+   "role": "tail",
+   "outer_y": 0.66
+  },
+  {
+   "match": "^Object_14\\|",
+   "role": "brake"
+  },
+  {
+   "match": "^Object_62\\|",
+   "role": "rev"
+  },
+  {
+   "match": "^Object_16\\|",
+   "role": "plate"
+  }
+ ]
+}
