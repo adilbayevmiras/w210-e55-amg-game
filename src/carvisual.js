@@ -200,7 +200,7 @@ export class CarVisual {
   // added cars: the Blender rig export names every lamp LMP_<role>[_L|_R] and tags paint / window materials
   materialsGeneric(m, { windowGlass, paint }) {
     const L = this.L, P = THREE.MeshPhysicalMaterial, cache = {}; this.drlMats = []; this.plateMats = []; this.indHits = 0;
-    const EM = { head: 0xe4eeff, high: 0xfff6e6, drl: 0xeaf2ff, tail: 0xff1608, brake: 0xff1608, rev: 0xffffff, ind: 0xff7a0a, plate: 0xfff4e0 };
+    const EM = { head: 0xe4eeff, high: 0xfff6e6, drl: 0xeaf2ff, tail: 0xff0904, brake: 0xff0904, rev: 0xffffff, ind: 0xff7a0a, plate: 0xfff4e0 };
     const ROLE = { head: L.low, high: L.high, drl: this.drlMats, tail: L.tail, brake: L.brake, rev: L.rev, plate: this.plateMats };
     const glowCards = this.kind === 'huracan';   // this model's lamps are glow sprites over the textured lenses: draw them additively, invisible when off
     const lit = (mt0, role, side) => {
@@ -560,8 +560,9 @@ export class CarVisual {
     if (this.drlMats) em(this.drlMats, lights ? 1.2 * k : 1.0 * k);
     if (this.plateMats) em(this.plateMats, lights ? 0.8 : 0);
     em(this.L.high, lights && high ? 2.8 * k : 0);
-    em(this.L.tail, braking ? 2.2 * k : (lights ? 0.45 : 0));
-    em(this.L.brake, braking ? 2.2 * k : 0);
+    const bk = this.meta ? 1.5 : 2.2;   // added cars: deep red LEDs, not blown out to orange
+    em(this.L.tail, braking ? bk * k : (lights ? 0.45 : 0));
+    em(this.L.brake, braking ? bk * k : 0);
     em(this.L.rev, car.reverse ? 1.6 * k : 0);
     em(this.L.fog, fog ? 1.8 * k : 0);
     if (this.gaugeMats) { const gi = night ? (lights ? 1.1 : 0.9) : 0.18; this.gaugeMats.forEach((m, i) => m.emissiveIntensity = i % 2 ? gi * 1.6 : gi); }

@@ -79,11 +79,27 @@ if crop:
             bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.delete(type='FACE'); bpy.ops.object.mode_set(mode='OBJECT')
 
 # ---- 4. split objects whose faces must go to different places (by side / by front-rear) using per-face material slots
-def split_faces(o, keyfn, keep_name=True):
+def island_centres(o):
+    """bbox centre of the loose part each face belongs to"""
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table(); cen = [None] * len(bm.faces); seen = set()
+    for f in bm.faces:
+        if f.index in seen: continue
+        stack, isl = [f], []
+        seen.add(f.index)
+        while stack:
+            g = stack.pop(); isl.append(g)
+            for e in g.edges:
+                for h in e.link_faces:
+                    if h.index not in seen: seen.add(h.index); stack.append(h)
+        P = np.array([tuple(v.co) for g in isl for v in g.verts]); c = (P.min(0) + P.max(0)) / 2
+        for g in isl: cen[g.index] = c
+    bm.free(); return cen
+def split_faces(o, keyfn, keep_name=True, by_island=False):
     """keyfn(face_centroid, face_normal) -> key string; faces with the same key end up in one object named <base>__<key>."""
-    Pv = V(o); keys = []
+    Pv = V(o); keys = []; ic = island_centres(o) if by_island else None
     for p in o.data.polygons:
-        c = Pv[list(p.vertices)].mean(0); keys.append(keyfn(c, np.array(tuple(p.normal))))
+        c = ic[p.index] if by_island else Pv[list(p.vertices)].mean(0); keys.append(keyfn(c, np.array(tuple(p.normal))))
     uk = sorted(set(keys))
     if len(uk) == 1:
         o['key'] = uk[0]; return [o]
@@ -191,6 +207,10 @@ for rule in L_rules:
             role = rule.get('front' if fr == 'f' else 'rear', rule.get('role'))
             if role is None: return 'skip'
             side = 'L' if c[1] > 0 else 'R'
+            fb = rule.get('face_box')   # only faces inside this box [x0, x1, |y|0, |y|1, z0, z1] become the lamp
+            if fb and not (fb[0] <= c[0] <= fb[1] and fb[2] <= abs(c[1]) <= fb[3] and fb[4] <= c[2] <= fb[5]): return 'skip'
+            for im in rule.get('island_map', []):   # [role, x0, x1, |y|0, |y|1, z0, z1] on the loose part's centre
+                if im[1] <= c[0] <= im[2] and im[3] <= abs(c[1]) <= im[4] and im[5] <= c[2] <= im[6]: return f'{im[0]}_{side}' if im[0] in ('ind', 'mir') else im[0]
             if rule.get('outer_y') and abs(c[1]) > rule['outer_y'] and (rule.get('outer_zone') in (None, fr)):
                 ir = rule.get('outer_role', 'ind')
                 return f'{ir}_{side}' if ir in ('ind', 'mir') else ir
@@ -200,7 +220,7 @@ for rule in L_rules:
                 ab = rule.get('above', 'skip'); return f'{ab}_{side}' if ab in ('ind', 'mir') else ab
             if role in ('ind', 'mir'): return f'{role}_{side}'
             return role
-        parts = split_faces(o, key)
+        parts = split_faces(o, key, by_island=bool(rule.get('island_map')))
         print('SPLIT', o.name if o.name in bpy.data.objects else '?', rule['match'], [(p.name, p.get('key'), len(p.data.polygons)) for p in parts])
         for p in parts:
             k = p.get('key', '')
@@ -275,7 +295,15 @@ for k in WC:
         if not len(Pv) or in_wheel(Pv) != k: continue
         lo2, hi2 = Pv.min(0), Pv.max(0); c = (lo2 + hi2) / 2
         offaxis = math.hypot(c[0] - WC[k][0], c[2] - WC[k][2]) > 0.05   # off the axle (callipers) stays with the hub; caps and badges spin
-        attach(o, st if (offaxis or o.get('cal')) else sp); used.add(o.name)
+        attach(o, st if (o.get('cal') or (offaxis and cfg.get('offaxis_hub'))) else sp); used.add(o.name)   # bolts and spokes off the axle spin too; only callipers stay
+# one mesh per wheel node: loose-part rips leave hundreds of tiny pieces (one draw call each)
+for k in WC:
+    for nm in (f'Wheel_{k}_spin', f'Wheel_{k}_steer'):
+        kids = [o for o in meshes() if o.parent and o.parent.name == nm]
+        if len(kids) > 1:
+            bpy.ops.object.select_all(action='DESELECT')
+            for o in kids: o.select_set(True)
+            bpy.context.view_layer.objects.active = kids[0]; bpy.ops.object.join()
 steer_meta = None
 steer_r = rx('steer')
 sx = rx('steer_exclude')
