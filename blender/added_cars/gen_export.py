@@ -122,7 +122,7 @@ def in_wheel(P):
     for k in WC:
         w = WC[k]; r = WR[k]
         if abs(c[0] - w[0]) < r * 1.05 and abs(c[2] - w[2]) < r * 1.05 and (hi[0] - lo[0]) < 2.2 * r and (hi[2] - lo[2]) < 2.2 * r \
-           and np.sign(c[1]) == np.sign(w[1]) and abs(c[1]) > abs(w[1]) - 0.42 and abs(c[1]) < abs(w[1]) + 0.12:
+           and np.sign(c[1]) == np.sign(w[1]) and abs(c[1]) > abs(w[1]) - 0.42 and abs(c[1]) < abs(w[1]) + 0.2:
             return k
     return None
 for o in list(meshes()):
@@ -235,7 +235,7 @@ for k in WC:
         Pv = V(o)
         if not len(Pv) or in_wheel(Pv) != k: continue
         lo2, hi2 = Pv.min(0), Pv.max(0); c = (lo2 + hi2) / 2
-        offaxis = math.hypot(c[0] - WC[k][0], c[2] - WC[k][2]) > 0.05 or (hi2[2] - lo2[2]) < WR[k] * 1.2 and (hi2[0] - lo2[0]) < WR[k] * 0.9
+        offaxis = math.hypot(c[0] - WC[k][0], c[2] - WC[k][2]) > 0.05   # off the axle (callipers) stays with the hub; caps and badges spin
         attach(o, st if (offaxis or o.get('cal')) else sp); used.add(o.name)
 steer_meta = None
 steer_r = rx('steer')
