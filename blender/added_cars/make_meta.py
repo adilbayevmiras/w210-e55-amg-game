@@ -1,6 +1,6 @@
 import json, subprocess, os, re
 out = {}
-for car in ['huracan','camry','tucson','lc300','maybach']:
+for car in ['huracan','camry','tucson','lc300','maybach','x7']:
     m = json.load(open(f'{car}/out/meta.json'))
     r = subprocess.run(['python3', 'tools/lmp_info.py'], env={**os.environ, 'CAR': car}, capture_output=True, text=True).stdout
     b = re.search(r'BBOX \[([^\]]+)\] \[([^\]]+)\]', r)

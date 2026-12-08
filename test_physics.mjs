@@ -93,7 +93,7 @@ const check = (name, val, lo, hi) => { const ok = val >= lo && val <= hi; if (!o
 }
 
 // ---- added cars: published 0-100 / top speed (maker data), braking sanity, stability with random inputs
-for (const [id, lo, hi, vlo, vhi] of [['huracan', 2.9, 3.5, 315, 330], ['camry', 8.4, 9.6, 200, 215], ['tucson', 8.4, 9.6, 192, 205], ['lc300', 6.2, 7.2, 200, 212], ['maybach', 4.5, 5.2, 245, 252]]) {
+for (const [id, lo, hi, vlo, vhi] of [['huracan', 2.9, 3.5, 315, 330], ['camry', 8.4, 9.6, 200, 215], ['tucson', 8.4, 9.6, 192, 205], ['lc300', 6.2, 7.2, 200, 212], ['maybach', 4.5, 5.2, 245, 252], ['x7', 4.4, 5.1, 245, 252]]) {
   const c = new Car(SPECS[id]); let t = 0, t100 = null;
   for (let i = 0; i < 0.5 / DT; i++) c.step(DT, 0, 1, 0);
   while (t < 70) { c.step(DT, 1, 0, 0); t += DT; if (t100 === null && c.vx >= 100 / 3.6) t100 = t; }

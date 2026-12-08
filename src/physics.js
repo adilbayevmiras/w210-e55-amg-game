@@ -78,6 +78,15 @@ export const SPECS = {
     front: 0.31, center: 0.25, mu: 1.0, slipPeak: 0.11, alphaPeak: 7.5, loadRef: 5000, brakeF: 7000, brakeRear: 0.55, vmax: 250, yawESP: true, rollF: 0.58,
     hp: 503, cgx: 0, steerRatio: 15, pitchDeg: 1.6, rollDeg: 2.6, gearbox: 'auto',
   },
+  x7: {   // BMW X7 M60i xDrive (G07): N63 4.4 V8 twin-turbo 530 PS @5500, 750 Nm @1800-4600, ZF 8HP Steptronic Sport, xDrive rear-biased,
+          // ~2650 kg, wb 3105, 275/40 R22 + 315/35 R22, 0-100 4.7 s, 250 km/h (limited)
+    id: 'x7', name: 'BMW X7 M60i xDrive', m: 2650, wb: 3.105, a: 3.105 * 0.49, h: 0.68, trackF: 1.686, trackR: 1.700, iz: 5600,
+    cda: 0.34 * 2.85, cla: 0, aeroF: 0.5, crr: 0.012, rf: 0.389, rr: 0.390, iwf: 1.8, iwr: 2.0, ieng: 0.28,
+    idle: 650, limit: 6500, tqRpm: [0, 800, 1300, 1800, 4600, 5000, 5500, 6000, 6600], tqNm: [0, 430, 640, 750, 750, 740, 690, 600, 320],
+    gears: [5.50, 3.52, 2.20, 1.72, 1.32, 1.00, 0.82, 0.64], rev: 4.9, final: 3.15, eta: 0.9, upFull: 6200, shiftTime: 0.2, trans: 'auto',
+    front: 0.35, center: 0.28, mu: 1.03, slipPeak: 0.11, alphaPeak: 7.5, loadRef: 5300, brakeF: 7600, brakeRear: 0.55, vmax: 250, yawESP: true, rollF: 0.58,
+    hp: 530, cgx: 0, steerRatio: 15, pitchDeg: 1.8, rollDeg: 3.6, gearbox: 'auto',
+  },
 };
 for (const sp of Object.values(SPECS)) sp.wpos = [[sp.a, sp.trackF / 2], [sp.a, -sp.trackF / 2], [-(sp.wb - sp.a), sp.trackR / 2], [-(sp.wb - sp.a), -sp.trackR / 2]];   // wheel offsets from CG
 const W = SPECS.w210;

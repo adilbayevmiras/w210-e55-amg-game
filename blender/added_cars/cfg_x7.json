@@ -1,0 +1,14 @@
+{
+ "front": "+x", "rot_deg": -24.8721, "scale": 0.2777, "cg_a": 1.521, "cg_h": 0.68, "budget": 200000, "planar": 1.0,
+ "tyre": "^Object_49$", "wheel_auto": true, "wheel_parts": "^Object_(50|57|58)", "caliper": "^Object_8$",
+ "loose_boxes": [{"box": [0.2, 0.47, 0.15, 0.62, 0.84, 1.27], "tag": "steer"}],
+ "paint": "^Doorrrok0031Mtl$", "glass": "^(Windscreenok1Mtl|Doorrrok1Mtl|Doorrfok0121Mtl)$", "lens": "^Fari1Mtl$",
+ "lamps": [
+  {"match": "^Object_10\\|", "role": "head"},
+  {"match": "^Object_12\\|", "role": "high"},
+  {"match": "^Object_9\\|", "role": "drl", "zmax": 0.925, "above": "ind", "above_zone": "f"},
+  {"match": "^Object_11\\|", "role": "drl"},
+  {"match": "^Object_26\\|", "role": "tail", "outer_y": 0.72, "inner_y": 0.42, "inner_role": "rev"},
+  {"match": "^Object_13\\|", "role": "brake"}
+ ]
+}

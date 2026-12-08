@@ -35,8 +35,11 @@ const PAINTS_BY = {
   camry: [['Attitude Black', 0x111215], ['Platinum White Pearl', 0xe8e6df], ['Celestial Silver', 0x9fa4a9], ['Graphite', 0x46494d], ['Supersonic Red', 0x8a1018]],
   tucson: [['Amazon Gray', 0x5e6962], ['Serenity White', 0xe9e9e6], ['Phantom Black', 0x121314], ['Shimmering Silver', 0xb0b4b8], ['Intense Blue', 0x1f3a6b]],
   lc300: [['Precious White Pearl', 0xe9e7df], ['Attitude Black', 0x111214], ['Precious Silver', 0xa9adb1], ['Dark Red Mica', 0x5a1418], ['Avant-Garde Bronze', 0x6b5a45]],
+  x7: [['Carbon Black', 0x14161a], ['Mineral White', 0xe6e7e4], ['Dravit Grey', 0x5b5e5f], ['Tanzanite Blue', 0x1d2340], ['Ametrin', 0x3c2f3a]],
   maybach: [['Obsidianschwarz', 0x0f1012], ['Diamantweiß', 0xeceeee], ['High-Tech Silber', 0xb3b7bb], ['Smaragdgrün', 0x1d3b2e], ['Rubellitrot', 0x5e0f1c]],
 };
+// live instrument clusters drawn over the model's own screen: centre and facing (three.js car frame), size in metres
+const DASH = { x7: { c: [0.555, 1.06, -0.389], n: [-0.893, 0.451, 0.002], w: 0.29, h: 0.11, style: 'bmw' } };
 export const paintsOf = id => PAINTS_BY[id] ? PAINTS_BY[id].map(([name, hex], i) => ({ id: PAINTS[i].id, name, hex })) : PAINTS;
 
 const WPOS = SPECS.w210.wpos;   // W210 wheel offsets from CG (physics frame); every car carries its own in spec.wpos
@@ -109,6 +112,7 @@ export class CarVisual {
     if (this.meta) this.fixTyres();
     this.assignMirrors();
     if (this.kind === 'gt3') this.buildDashGT3();
+    else if (DASH[this.kind]) this.buildDashPlane(DASH[this.kind]);
     if (this.parts.Steer) {
       const st = this.parts.Steer; this.steerQ0 = st.quaternion.clone(); st.updateMatrixWorld(true);
       // positive turn must be anticlockwise as the driver sees it: check which way the pivot's column axis points
@@ -289,7 +293,7 @@ export class CarVisual {
     this.root.traverse(o => { if (!o.isMesh || !o.visible) return; const mn = o.material.name || '';
       if (gen ? /mirror/i.test(mn) || /mirror/i.test(o.name) && !/^LMP_/.test(o.name) && !o.material.transparent
         : isW ? (mn === 'Meshesdoorrfok0061Mtl' || /^Mesheschassis0011/.test(o.name)) : /Interior_Details|_Livery|Cockpit_Console/.test(mn)) cand.push(o); });
-    if (gen && !cand.length) this.root.traverse(o => { if (o.isMesh && o.visible && o.material === this.paint) cand.push(o); });   // no named mirror glass: look for rear-facing faces at the mirror spots of the body
+    if (gen && !cand.length) this.root.traverse(o => { if (o.isMesh && o.visible && !o.material.transparent && !/^(LMP_|Wheel_)/.test(o.name) && !(o.parent && /^Wheel_/.test(o.parent.name)) && o.geometry.attributes.position.count < 80000) cand.push(o); });   // no named mirror glass: rear-facing faces at the mirror spots   // no named mirror glass: look for rear-facing faces at the mirror spots of the body
     // zones (car frame, metres): side mirror heads and the interior mirror, per car
     const Z = isW ? { side: l => l.y > 0.9 && l.y < 1.1 && Math.abs(l.z) > 0.8 && Math.abs(l.z) < 1.0 && l.x > 0.5 && l.x < 0.7, inner: l => l.x > 0.36 && l.x < 0.52 && l.y > 1.2 && l.y < 1.36 && Math.abs(l.z) < 0.17 }
       : { side: l => l.y > 0.86 && l.y < 1.0 && Math.abs(l.z) > 0.86 && Math.abs(l.z) < 1.0 && l.x > -0.06 && l.x < 0.14,
@@ -298,7 +302,7 @@ export class CarVisual {
     if (gen) {   // the added cars name their mirror glass: every rear-facing face of it is glass
       const box = this.meta.box, st = this.meta.steer, yEye = st ? st.c[1] + 0.26 : box[3] * 0.75;
       Z.side = l => l.x > -0.4 && l.x < 1.4 && Math.abs(l.z) > box[2] / 2 - 0.35 && l.y > yEye - 0.45 && l.y < yEye + 0.25;
-      Z.inner = l => Math.abs(l.z) < 0.3 && l.y > yEye - 0.05 && l.y < box[3] - 0.03 && (!st || l.x > st.c[0] - 0.1);
+      Z.inner = l => Math.abs(l.z) < 0.3 && l.y > yEye - 0.05 && l.y < Math.min(box[3] - 0.03, yEye + 0.2) && (!st || l.x > st.c[0] - 0.1);
     }
     const zoneBox = isW || gen ? null : new THREE.Box3(new THREE.Vector3(-0.1, 0.7, -1.05), new THREE.Vector3(0.2, 1.15, 1.05));
     const tmp = new THREE.Vector3();
@@ -372,7 +376,36 @@ export class CarVisual {
     this.dashTex = new THREE.CanvasTexture(c); this.dashTex.colorSpace = THREE.SRGBColorSpace;
     scr.material = new THREE.MeshBasicMaterial({ map: this.dashTex, side: THREE.DoubleSide }); this.dashT = 0;
   }
+  buildDashPlane(d) {
+    const c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * d.h / d.w); this.dashCtx = c.getContext('2d'); this.dashCanvas = c; this.dashStyle = d.style;
+    this.dashTex = new THREE.CanvasTexture(c); this.dashTex.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(d.w, d.h), new THREE.MeshBasicMaterial({ map: this.dashTex, toneMapped: false }));
+    const n = new THREE.Vector3(...d.n).normalize(); m.position.set(...d.c).addScaledVector(n, 0.004);
+    m.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(new THREE.Vector3(), n.clone().negate(), new THREE.Vector3(0, 1, 0)));
+    const body = this.parts.Body || this.root; this.root.updateMatrixWorld(true);
+    m.applyMatrix4(new THREE.Matrix4().copy(body.matrixWorld).invert().multiply(this.root.matrixWorld)); body.add(m); this.dashMesh = m; this.dashT = 0;
+  }
+  drawDashBMW(car) {   // BMW Live Cockpit look: speed arc left, rev arc right, gear in the middle, dark glass with orange accents
+    const g = this.dashCtx, W = this.dashCanvas.width, H = this.dashCanvas.height, S = this.spec;
+    const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#0d1116'); bg.addColorStop(1, '#030405'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    const kmh = Math.round(Math.abs(car.vx) * 3.6), arc = (cx, f, col, lab, val, unit) => {
+      const r = H * 0.42, a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
+      g.lineWidth = H * 0.05; g.strokeStyle = '#1c232b'; g.beginPath(); g.arc(cx, H * 0.55, r, a0, a1); g.stroke();
+      g.strokeStyle = col; g.beginPath(); g.arc(cx, H * 0.55, r, a0, a0 + (a1 - a0) * Math.max(0, Math.min(1, f))); g.stroke();
+      g.fillStyle = '#f2f5f8'; g.font = `600 ${Math.round(H * 0.3)}px Arial`; g.fillText(val, cx, H * 0.55);
+      g.fillStyle = '#8a96a3'; g.font = `${Math.round(H * 0.1)}px Arial`; g.fillText(unit, cx, H * 0.78);
+    };
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    arc(W * 0.17, kmh / 280, '#e8eef5', 'speed', String(kmh), 'km/h');
+    arc(W * 0.83, car.rpm / 7000, car.rpm > S.limit - 400 ? '#ff3b2f' : '#ff8a1f', 'rpm', (car.rpm / 1000).toFixed(1), 'x1000 rpm');
+    g.fillStyle = '#ffffff'; g.font = `700 ${Math.round(H * 0.42)}px Arial`; g.fillText(car.reverse ? 'R' : car.speed < 0.2 ? 'D' : 'D' + car.gear, W / 2, H * 0.5);
+    g.fillStyle = '#4da3ff'; g.font = `${Math.round(H * 0.1)}px Arial`; g.fillText('SPORT', W / 2, H * 0.82);
+    if (this.blinkOn && this.indLOn) { g.fillStyle = '#2bd94a'; g.fillText('◀', W * 0.38, H * 0.18); }
+    if (this.blinkOn && this.indROn) { g.fillStyle = '#2bd94a'; g.fillText('▶', W * 0.62, H * 0.18); }
+    this.dashTex.needsUpdate = true;
+  }
   drawDash(car) {
+    if (this.dashStyle === 'bmw') return this.drawDashBMW(car);
     const g = this.dashCtx, W = this.dashCanvas.width, H = this.dashCanvas.height, S = this.spec;
     g.fillStyle = '#05070a'; g.fillRect(0, 0, W, H);
     const lit = Math.max(0, Math.min(1, (car.rpm - 5200) / (S.limit - 5200))), n = 10;
@@ -486,6 +519,7 @@ export class CarVisual {
 
   update(car, dt, { lights = false, high = false, indL = false, indR = false, braking = false, night = false, fog = false } = {}, simT = 0) {
     const cy = Math.cos(car.yaw), sy = Math.sin(car.yaw);
+    this.indLOn = indL; this.indROn = indR;
     const SP = this.spec, cgx = SP.cgx;
     this.root.position.set(car.x - cy * cgx, 0, -(car.y - sy * cgx)); this.root.rotation.y = car.yaw;
     if (dt > 0) {

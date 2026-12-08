@@ -38,12 +38,15 @@ for o in meshes():
     if matches(drop, o) or len(o.data.polygons) == 0: bpy.data.objects.remove(o, do_unlink=True)
 
 # ---- 2. orientation (front -> +X) and scale
-rot = {'+x': 0, '-x': 180, '-y': 90, '+y': -90}[cfg['front']]
+rot = cfg['rot_deg'] if 'rot_deg' in cfg else {'+x': 0, '-x': 180, '-y': 90, '+y': -90}[cfg['front']]
 R = Matrix.Rotation(math.radians(rot), 4, 'Z') @ Matrix.Scale(cfg.get('scale', 1.0), 4)
 for o in meshes(): o.data.transform(R)
 tyre_r = rx('tyre')
 tyres = [o for o in meshes() if matches(tyre_r, o)]
 assert tyres, 'no tyres matched'
+TP = np.vstack([V(o) for o in tyres])
+C0 = (TP.min(0) + TP.max(0)) / 2   # models built away from the origin: centre on the tyres first
+for o in meshes(): o.data.transform(Matrix.Translation((-C0[0], -C0[1], 0)))
 TP = np.vstack([V(o) for o in tyres])
 # split the tyre vertex cloud into four corners
 xm = (TP[:, 0].min() + TP[:, 0].max()) / 2
@@ -111,6 +114,41 @@ def split_faces(o, keyfn, keep_name=True):
     for m in tmp: bpy.data.materials.remove(m)
     return out
 
+# game rips merge many parts per material: split such objects into loose parts and pick out wheel parts / boxed parts
+def loose_pick(objs, pick):
+    for o in list(objs):
+        select_only(o); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.separate(type='LOOSE'); bpy.ops.object.mode_set(mode='OBJECT')
+        parts = list(bpy.context.selected_objects); keep = []
+        for x in parts:
+            tag = pick(V(x))
+            if tag: x[tag] = 1; x.name = f'{o.name}__{tag}'
+            else: keep.append(x)
+        if len(keep) > 1:
+            bpy.ops.object.select_all(action='DESELECT')
+            for x in keep: x.select_set(True)
+            bpy.context.view_layer.objects.active = keep[0]; bpy.ops.object.join()
+boxes = cfg.get('loose_boxes', [])
+def in_box(P, b): lo2, hi2 = P.min(0), P.max(0); return lo2[0] >= b[0] and hi2[0] <= b[1] and lo2[1] >= b[2] and hi2[1] <= b[3] and lo2[2] >= b[4] and hi2[2] <= b[5]
+if cfg.get('wheel_auto') or boxes:
+    def touches(o):
+        P = V(o)
+        if not len(P): return False
+        lo2, hi2 = P.min(0), P.max(0)
+        if cfg.get('wheel_auto') and lo2[2] < max(WR.values()) * 2.1 and not matches(tyre_r, o): return True
+        return any(lo2[0] <= b[1] and hi2[0] >= b[0] and lo2[1] <= b[3] and hi2[1] >= b[2] and lo2[2] <= b[5] and hi2[2] >= b[4] for b in [x['box'] for x in boxes])
+    def pick(P):
+        for b in boxes:
+            if in_box(P, b['box']): return b['tag']
+        if cfg.get('wheel_auto') and in_wheel_early(P): return 'wp'
+        return None
+    def in_wheel_early(P):
+        lo2, hi2 = P.min(0), P.max(0); c = (lo2 + hi2) / 2
+        for k in WC:
+            w = WC[k]; r = WR[k]
+            if np.hypot(c[0] - w[0], c[2] - w[2]) < r * 0.5 and (hi2[0] - lo2[0]) < 2.1 * r and (hi2[2] - lo2[2]) < 2.1 * r and lo2[2] > -0.02 \
+               and np.sign(c[1]) == np.sign(w[1]) and abs(c[1]) > abs(w[1]) - 0.4 and abs(c[1]) < abs(w[1]) + 0.2: return True
+        return False
+    loose_pick([o for o in meshes() if touches(o)], pick)
 # wheel parts: anything that sits inside a wheel cylinder; merged per-axle objects are split by side first
 wheel_extra = rx('wheel_parts')
 cal_r = rx('caliper')
@@ -158,7 +196,8 @@ for rule in L_rules:
                 return f'{ir}_{side}' if ir in ('ind', 'mir') else ir
             if rule.get('inner_y') and abs(c[1]) < rule['inner_y'] and (rule.get('inner_zone') in (None, fr)):
                 return rule.get('inner_role', 'rev')
-            if rule.get('zmax') is not None and c[2] > rule['zmax']: return rule.get('above', 'skip')
+            if rule.get('zmax') is not None and c[2] > rule['zmax'] and (rule.get('above_zone') in (None, fr)):
+                ab = rule.get('above', 'skip'); return f'{ab}_{side}' if ab in ('ind', 'mir') else ab
             if role in ('ind', 'mir'): return f'{role}_{side}'
             return role
         parts = split_faces(o, key)
@@ -240,7 +279,7 @@ for k in WC:
 steer_meta = None
 steer_r = rx('steer')
 sx = rx('steer_exclude')
-sw = [o for o in meshes() if matches(steer_r, o) and o.name not in used and not matches(sx, o)]
+sw = [o for o in meshes() if (matches(steer_r, o) or o.get('steer')) and o.name not in used and not matches(sx, o)]
 if sw:
     P = np.vstack([V(o) for o in sw]); c = P.mean(0)
     u, s, vt = np.linalg.svd(P - c, full_matrices=False); ax = vt[2]

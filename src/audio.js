@@ -12,6 +12,7 @@ export class EngineAudio {
     camry: { ord: 2, mix: [0.5, 0.42, 0.1, 0.12], gain: 0.09, lp0: 220, lpT: 1500, lpR: 0.1, rpmN: 6500, intake: 0.06, wob: 0.02 },        // 2.5 inline-4, quiet sedan
     tucson: { ord: 2, mix: [0.48, 0.4, 0.12, 0.1], gain: 0.085, lp0: 210, lpT: 1300, lpR: 0.09, rpmN: 6200, intake: 0.08, wob: 0.02 },     // 1.5 T-GDi inline-4, turbo hush
     lc300: { ord: 3, mix: [0.56, 0.32, 0.14, 0.14], gain: 0.13, lp0: 240, lpT: 1800, lpR: 0.1, rpmN: 5600, intake: 0.07, wob: 0.06 },      // 3.5 twin-turbo V6
+    x7: { ord: 4, mix: [0.6, 0.3, 0.12, 0.16], gain: 0.13, lp0: 260, lpT: 2200, lpR: 0.12, rpmN: 6000, intake: 0.07, wob: 0.06 },     // 4.4 V8 twin-turbo with sport exhaust
     maybach: { ord: 4, mix: [0.52, 0.36, 0.14, 0.1], gain: 0.075, lp0: 200, lpT: 1200, lpR: 0.08, rpmN: 6000, intake: 0.03, wob: 0.05 },   // biturbo V8 behind double glazing
   };
   setProfile(id) {

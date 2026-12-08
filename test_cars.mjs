@@ -6,7 +6,7 @@ const page = await browser.newPage(); await page.setViewport({ width: 800, heigh
 const errs = []; page.on('pageerror', e => errs.push(e.message));
 await page.goto('http://127.0.0.1:8766/index.html'); await page.waitForFunction(() => window.__game?.state.loaded, { timeout: 180000 });
 const G = (f, ...a) => page.evaluate(f, ...a);
-check('seven car tiles in the menu', await G(() => document.querySelectorAll('#cars .tile').length === 7));
+check('eight car tiles in the menu', await G(() => document.querySelectorAll('#cars .tile').length === 8));
 await page.click('[data-car="gt3"]');
 check('start button shows loading while the GT3 loads', await G(() => document.getElementById('start').disabled || window.__game.carReady()));
 await page.waitForFunction(() => window.__game.carReady(), { timeout: 240000 });

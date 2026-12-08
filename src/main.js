@@ -6,6 +6,7 @@ import { MAPS } from './tracks.js';
 import { EngineAudio } from './audio.js';
 import { CarVisual, paintsOf } from './carvisual.js';
 import { META } from './carmeta.js';
+import { Net, SEND_HZ } from './net.js';
 import { Smoke } from './smoke.js';
 import { Bot } from './bot.js';
 import { Graphics, QUALITY, cloudDome } from './gfx.js';
@@ -124,6 +125,9 @@ const CARS = {
   camry: { spec: SPECS.camry, file: 'car-camry.js', glb: 'car_camry.glb', glob: '__CAR_CAMRY', name: 'Camry V80', sub: '2.5 · 204 л.с. · АКПП 8',
     title: 'Toyota Camry XV80 2.5', desc: 'A25A 2.5 · 204 л.с. · 250 Нм · АКПП 8 · передний привод · 0–100 за 8,9 с, 210 км/ч — по данным Toyota для рынка СНГ.',
     credit: '3D-модель: «toyota camry v80», s122 (Sketchfab), CC BY 4.0 (изменена для игры)' },
+  x7: { spec: SPECS.x7, file: 'car-x7.js', glb: 'car_x7.glb', glob: '__CAR_X7', name: 'BMW X7 M60i', sub: 'V8 битурбо · 530 л.с. · xDrive',
+    title: 'BMW X7 M60i xDrive (G07)', desc: '4.4 V8 твин-турбо · 530 л.с. · 750 Нм · Steptronic 8 · полный привод xDrive · 2,6 т · 0–100 за 4,7 с, 250 км/ч (ограничено) — по данным BMW.',
+    credit: '3D-модель: «BMW X7», GT Cars: Hyperspeed (Sketchfab), CC BY 4.0 (изменена для игры)' },
   tucson: { spec: SPECS.tucson, file: 'car-tucson.js', glb: 'car_tucson.glb', glob: '__CAR_TUCSON', name: 'Tucson L 270T', sub: '1.5 T-GDi · 200 л.с. · DCT 7',
     title: 'Hyundai Tucson L 270T (NX4)', desc: 'Smartstream 1.5 T-GDi · 200 л.с. · 253 Нм · робот 7 DCT · передний привод · 0–100 около 8,9 с, около 200 км/ч.',
     credit: '3D-модель: «2022 Hyundai Tucson L 270T», Ddiaz Design (Sketchfab), CC BY-NC-SA 4.0 (некоммерческое использование, изменена для игры)' },
@@ -155,6 +159,11 @@ const PRESETS_BY_CAR = {
     drift: { power: 1.3, final: 3.6, lsd: 0.8, lock: 48, gripF: 1.05, gripR: 0.7, rollF: 0.64, hand: 2.2, espOff: true },
     grip: { power: 1.1, final: 3.31, lsd: 0.4, lock: 36, gripF: 1.08, gripR: 1.08, rollF: 0.58, hand: 1.0, espOff: false },
     drag: { power: 1.4, final: 3.7, lsd: 0.7, lock: 36, gripF: 1.0, gripR: 1.12, rollF: 0.58, hand: 1.0, espOff: false },
+  },
+  x7: {
+    drift: { power: 1.3, final: 3.5, lsd: 0.85, lock: 50, gripF: 1.05, gripR: 0.72, rollF: 0.66, hand: 2.2, espOff: true },
+    grip: { power: 1.1, final: 3.15, lsd: 0.4, lock: 36, gripF: 1.08, gripR: 1.08, rollF: 0.58, hand: 1.0, espOff: false },
+    drag: { power: 1.4, final: 3.5, lsd: 0.7, lock: 36, gripF: 1.0, gripR: 1.12, rollF: 0.58, hand: 1.0, espOff: false },
   },
   camry: {     // front drive: drifts are handbrake-and-lift slides, so the rear tyres go hard
     drift: { power: 1.3, final: 3.3, lsd: 0.5, lock: 50, gripF: 1.1, gripR: 0.62, rollF: 0.5, hand: 2.5, espOff: true },
@@ -191,6 +200,10 @@ const forced = { on: false, thr: 0, brk: 0, steer: 0, hand: 0 };
 const models = {}; let loaded = false;
 const carSpec = () => CARS[GAME.carId].spec;
 const audio = new EngineAudio();
+// multiplayer state (see the multiplayer section below); ?peerhost=&peerport= points at a self-hosted signalling server
+const qp = new URLSearchParams(location.search);
+const net = new Net(qp.get('peerhost') ? { host: qp.get('peerhost'), port: +qp.get('peerport') || 9000, path: qp.get('peerpath') || '/', secure: false } : {});
+const mp = { seq: 0, session: null, remotes: new Map(), lastSend: 0, fins: new Map(), myFin: null, lastMe: '' };
 
 function makeEnt(paintHex, isBot, beam) {
   const spec = carSpec();
@@ -203,6 +216,7 @@ function makeEnt(paintHex, isBot, beam) {
 }
 
 function setupSession(mapId = GAME.mapId, mode = GAME.mode, paint = GAME.paint) {
+  mp.fins.clear(); mp.myFin = null;
   GAME.mapId = mapId; GAME.mode = mode; GAME.paint = paint; store.set('map', mapId); store.set('mode', mode); store.set('paint', paint);
   if (GAME.track) GAME.track.dispose();
   for (const e of GAME.ents) e.vis.remove(scene); GAME.ents = [];
@@ -210,7 +224,7 @@ function setupSession(mapId = GAME.mapId, mode = GAME.mode, paint = GAME.paint) 
   const T = MAPS[mapId]; GAME.track = new T(scene);
   const PAINTS = paintsOf(GAME.carId), pHex = PAINTS[paint].hex;
   GAME.player = makeEnt(pHex, false, true);
-  const withBot = mode === 'race';
+  const withBot = mode === 'race' && !net.active;
   if (withBot) {
     const bp = PAINTS[(paint + 1) % PAINTS.length].hex;
     const b = makeEnt(bp, true, false);
@@ -218,7 +232,7 @@ function setupSession(mapId = GAME.mapId, mode = GAME.mode, paint = GAME.paint) 
     b.ai = new Bot(GAME.track, mapId === 'drag' ? { latG: 0.8 * gk, brakeG: 0.85 * gk } : { latG: 0.82 * gk, brakeG: 0.82 * gk, laneOffset: 2.8 });
     b.react = 0.22 + Math.random() * 0.2;
   }
-  GAME.ents.forEach((e, k) => { const p = GAME.track.startPose(k === 0 ? 0 : 1); e.car.reset(p.x, p.y, p.yaw); const n = GAME.track.nearest(p.x, p.y, 0); e.idx = n.i; e.lat0 = n.lat; e.prevS = n.s; e.total = n.s > GAME.track.length / 2 ? n.s - (GAME.track.length || 0) : n.s; });
+  GAME.ents.forEach((e, k) => { const p = k === 0 && net.active ? gridPose(mpSlot()) : GAME.track.startPose(k === 0 ? 0 : 1); e.car.reset(p.x, p.y, p.yaw); const n = GAME.track.nearest(p.x, p.y, 0); e.idx = n.i; e.lat0 = n.lat; e.prevS = n.s; e.total = n.s > GAME.track.length / 2 ? n.s - (GAME.track.length || 0) : n.s; });
   if (GAME.player && GAME.track.closed) { const e = GAME.player; e.total = e.prevS - GAME.track.length; }
   { const t = { ...GAME.tune }; delete t.espOff; Object.assign(GAME.player.car.tune, t); if (GAME.tune.espOff) GAME.player.car.esp = false; }
   GAME.ents.filter(e => e.isBot && GAME.track.closed).forEach(e => { e.total = e.prevS - GAME.track.length; });
@@ -292,14 +306,15 @@ function buildMenu() {
   $('paintsect').hidden = $('paints').hidden = GAME.carId === 'gt3';
   $('quality').innerHTML = Object.entries(QUALITY).map(([id, q]) => `<button class="chip${id === gfx.q ? ' sel' : ''}" data-q="${id}">${q.label}</button>`).join('');
   $('quality').querySelectorAll('[data-q]').forEach(b => b.onclick = () => { gfx.setQuality(b.dataset.q); store.set('quality', b.dataset.q); applyShadowQuality(); resize(); if (GAME.track) applyView(); buildMenu(); });
-  $('modes').innerHTML = MODES[GAME.mapId].map(([id, n]) => `<button class="chip${id === GAME.mode ? ' sel' : ''}" data-mode="${id}">${n}</button>`).join('');
+  $('modes').innerHTML = MODES[GAME.mapId].map(([id, n]) => `<button class="chip${id === GAME.mode ? ' sel' : ''}" data-mode="${id}">${net.active ? n.replace('с ботом', 'с друзьями').replace('Против бота', 'Друг против друга') : n}</button>`).join('');
   $('paints').innerHTML = paintsOf(GAME.carId).map((p, i) => `<button class="paint${i === GAME.paint ? ' sel' : ''}" data-paint="${i}" title="${p.name}" style="--c:#${p.hex.toString(16).padStart(6, '0')}"></button>`).join('') + `<span class="pname">${paintsOf(GAME.carId)[GAME.paint].name}</span>`;
   $('maps').querySelectorAll('[data-map]').forEach(b => b.onclick = () => { GAME.mapId = b.dataset.map; GAME.mode = MODES[GAME.mapId][0][0]; buildMenu(); });
   $('modes').querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { GAME.mode = b.dataset.mode; buildMenu(); });
   $('paints').querySelectorAll('[data-paint]').forEach(b => b.onclick = () => { GAME.paint = +b.dataset.paint; buildMenu(); });
+  mpMeCheck(); mpRenderLobby();
 }
 buildMenu();
-function startGame() { if (!loaded) return; setupSession(GAME.mapId, GAME.mode, GAME.paint); GAME.started = true; GAME.paused = false; $('intro').hidden = true; audio.start(); }
+function startGame() { if (!loaded) return; if (net.active && !net.isHost && !mp.session) { toast('Ждём, пока хост начнёт заезд'); } setupSession(GAME.mapId, GAME.mode, GAME.paint); if (net.isHost) net.setSession({ map: GAME.mapId, mode: GAME.mode, n: ++mp.seq }); GAME.started = true; GAME.paused = false; $('intro').hidden = true; audio.start(); }
 $('start').addEventListener('click', startGame);
 function openMenu() { GAME.paused = true; buildMenu(); $('intro').hidden = false; $('start').textContent = 'Поехали'; $('more').classList.remove('open'); }
 
@@ -352,7 +367,7 @@ function command(c) {
     case 'hornOff': audio.horn(false); break;
     case 'hornTap': audio.horn(true); setTimeout(() => audio.horn(false), 450); break;
     case 'respawn': respawn(P); break;
-    case 'restart': setupSession(); toast('Заново'); break;
+    case 'restart': if (net.active && !net.isHost) { toast('Заезд перезапускает хост'); break; } setupSession(); if (net.isHost) net.setSession({ map: GAME.mapId, mode: GAME.mode, n: ++mp.seq }); toast('Заново'); break;
     case 'menu': openMenu(); break;
     case 'pause': GAME.paused = !GAME.paused; break;
   }
@@ -494,11 +509,11 @@ function buildMinimap() {
 }
 function drawMinimap() {
   if (!mm) return; const g = $('minimap').getContext('2d');
-  if (mm.city) { GAME.track.drawMinimap(g, GAME.ents, 130, GAME.tour && !GAME.tour.done ? TOUR[GAME.tour.i] : null); return; }
+  if (mm.city) { GAME.track.drawMinimap(g, GAME.ents.concat(mpDots()), 130, GAME.tour && !GAME.tour.done ? TOUR[GAME.tour.i] : null); return; }
   g.clearRect(0, 0, 130, 130);
   g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineJoin = 'round'; g.beginPath();
   mm.path.forEach((p, i) => { const [x, y] = mm.tf(p[0], p[1]); i ? g.lineTo(x, y) : g.moveTo(x, y); }); if (GAME.track.closed) g.closePath(); g.stroke();
-  GAME.ents.forEach(e => { const [x, y] = mm.tf(e.car.x, e.car.y); g.fillStyle = e.isBot ? '#ffb020' : '#e3262f'; g.beginPath(); g.arc(x, y, e.isBot ? 4 : 5, 0, 7); g.fill(); g.strokeStyle = '#000'; g.lineWidth = 1.5; g.stroke(); });
+  GAME.ents.concat(mpDots()).forEach(e => { const [x, y] = mm.tf(e.car.x, e.car.y); g.fillStyle = e.isBot ? '#ffb020' : '#e3262f'; g.beginPath(); g.arc(x, y, e.isBot ? 4 : 5, 0, 7); g.fill(); g.strokeStyle = '#000'; g.lineWidth = 1.5; g.stroke(); });
 }
 
 // ---------- physics helpers ----------
@@ -670,7 +685,7 @@ const fmtT = t => t == null ? '—' : (t >= 60 ? `${Math.floor(t / 60)}:${(t % 6
 // ---------- render loop ----------
 let last = performance.now(), fpsAcc = 0, fpsN = 0, fps = 60;
 function frame(now) {
-  requestAnimationFrame(frame);
+  if (!GAME.manual) requestAnimationFrame(frame);
   const raw = (now - last) / 1000; last = now; let dt = Math.min(0.1, raw);
   fpsAcc += raw; fpsN++; if (fpsAcc > 0.5) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
   if (!loaded || !GAME.track) { renderer.render(scene, camera); return; }
@@ -694,6 +709,7 @@ function frame(now) {
       } else if (e.sk) e.sk[i] = null;
     }
   }
+  mpFrame(dt, now);
   if (P.vis.blinkOn !== GAME._lastBlink && (GAME.hazard || GAME.ind)) audio.tick(P.vis.blinkOn); GAME._lastBlink = P.vis.blinkOn;
   smoke.update(dt);
   tr.update(P.n ? P.n.s : 0, car);
@@ -713,7 +729,7 @@ function frame(now) {
   renderer.info.reset(); gfx.render();
   // adaptive resolution: keep phones near 60 fps (or at least smooth) without the user touching settings
   { const D = GAME.dyn = GAME.dyn || { t: 0, n: 0, acc: 0 }; const fdt = Math.min(0.25, raw || 0.016); D.acc += fdt; D.n++;
-    if (D.acc > 2) { const fps = D.n / D.acc; D.acc = 0; D.n = 0;
+    if (D.acc > 2 && !GAME.manual) { const fps = D.n / D.acc; D.acc = 0; D.n = 0;
       if (fps < 42) gfx.setScale((gfx.scale || 1) - (fps < 28 ? 0.15 : 0.08));
       else if (fps > 57) gfx.setScale((gfx.scale || 1) + 0.05); } }
 }
@@ -746,10 +762,10 @@ function hud(dt) {
     const L = GAME.track.length, done = Math.max(0, Math.floor(P.total / L));
     let html = '';
     if (GAME.mode === 'race') {
-      const order = [...GAME.ents].sort((a, b) => (b.finished ? 1e9 - b.finishT : b.total) - (a.finished ? 1e9 - a.finishT : a.total));
-      const pos = order.indexOf(P) + 1; const other = GAME.ents.find(e => e !== P);
-      const gap = other ? (other.total - P.total) : 0;
-      html = `<div class="big">${pos}<small>/${GAME.ents.length}</small></div><div><b>Круг ${Math.min(3, done + 1)}/3</b><span>${fmtT(P.lapT)}</span><span>лучший ${fmtT(P.best)}</span><span>${gap > 0 ? 'бот впереди ' + Math.round(gap) + ' м' : 'отрыв ' + Math.round(-gap) + ' м'}</span></div>`;
+      const order = [...GAME.ents, ...mpRaceEnts()].sort((a, b) => (b.finished ? 1e9 - b.finishT : b.total) - (a.finished ? 1e9 - a.finishT : a.total));
+      const pos = order.indexOf(P) + 1; const other = net.active ? order[pos === 1 ? 1 : pos - 2] : GAME.ents.find(e => e !== P);
+      const gap = other ? (other.total - P.total) : 0, who = net.active ? (other ? other.name : '') : 'бот';
+      html = `<div class="big">${pos}<small>/${order.length}</small></div><div><b>Круг ${Math.min(3, done + 1)}/3</b><span>${fmtT(P.lapT)}</span><span>лучший ${fmtT(P.best)}</span><span>${!other ? '' : gap > 0 ? who + ' впереди ' + Math.round(gap) + ' м' : 'отрыв ' + Math.round(-gap) + ' м'}</span></div>`;
     } else html = `<div><b>Круг ${done + 1}</b><span>${fmtT(P.lapT)}</span><span>лучший ${fmtT(P.best)}</span></div>`;
     $('racebox').innerHTML = html;
   }
@@ -772,6 +788,7 @@ function hud(dt) {
     GAME.resultShown = true; const w = GAME.result.winner, win = w === P;
     let txt = '';
     if (GAME.mapId === 'drag') { const d = P.drag || {}; txt = `<b>${GAME.falseStart ? 'Фальстарт' : win || !GAME.ents.find(e => e.isBot) ? 'Победа' : 'Бот быстрее'}</b><span>1/4 мили: ${fmtT(d.et)} с · ${Math.round(d.trap || 0)} км/ч</span><span>реакция ${fmtT(d.rt)} с</span>`; }
+    else if (net.active) txt = mpResultHtml();
     else txt = `<b>${win ? 'Победа!' : 'Бот победил'}</b><span>Время: ${fmtT(w.finishT)} с</span><span>Лучший круг: ${fmtT(P.best)}</span>`;
     $('resultbox').innerHTML = txt + '<div class="rbtn"><button data-r="restart">Ещё раз</button><button data-r="menu">Меню</button></div>';
     $('resultbox').hidden = false;
@@ -779,6 +796,146 @@ function hud(dt) {
   }
   if (!GAME.result) GAME.resultShown = false;
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').hidden = true; }
+}
+
+// ---------- multiplayer ----------
+// Every browser drives its own car with full physics and sends a compact state 15 times a second; other players'
+// cars are drawn from those states, 120 ms behind real time so the motion can be interpolated smoothly.
+const MP_DELAY = 120;
+const mpMe = () => ({ name: (store.get('mpname', '') || 'Игрок').slice(0, 16), car: GAME.carId, paint: GAME.paint });
+function mpSlot() { const i = net.roster().findIndex(p => p.id === net.id); return Math.max(0, i); }
+function gridPose(k) {   // two columns, 9 m between rows
+  const b = GAME.track.startPose(k % 2), back = Math.floor(k / 2) * 9;
+  return { x: b.x - Math.cos(b.yaw) * back, y: b.y - Math.sin(b.yaw) * back, yaw: b.yaw };
+}
+function mpMeCheck() { if (!net.active) return; const me = mpMe(), k = JSON.stringify(me); if (k !== mp.lastMe) { mp.lastMe = k; net.updateMe(me); } }
+function mpLabel(r) {
+  if (!r.vis) return;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d');
+  g.font = '800 34px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const w = Math.min(250, g.measureText(r.name).width + 28); g.fillStyle = 'rgba(10,12,16,0.72)'; g.beginPath(); g.roundRect((256 - w) / 2, 8, w, 48, 18); g.fill();
+  g.fillStyle = '#fff'; g.fillText(r.name, 128, 33);
+  if (r.label) { r.vis.root.remove(r.label); r.label.material.map.dispose(); r.label.material.dispose(); }
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
+  const h = META[r.car] ? META[r.car].box[3] : 1.45; sp.position.set(0, h + 0.55, 0); sp.scale.set(2.4, 0.6, 1); sp.renderOrder = 10; r.vis.root.add(sp); r.label = sp;
+}
+function mpAddRemote(p) {
+  const r = { id: p.id, name: p.name, car: p.car, paint: p.paint, buf: [], vis: null, ghost: null, p: -1e9, fin: null };
+  mp.remotes.set(p.id, r);
+  if (!CARS[p.car]) return;
+  loadModel(p.car).then(model => {
+    if (mp.remotes.get(p.id) !== r) return;
+    const spec = CARS[p.car].spec;
+    r.vis = new CarVisual(scene, model, { paint: paintsOf(p.car)[(p.paint | 0) % 5].hex, beam: false, smoke: null, spec });
+    r.ghost = { x: 0, y: 0, yaw: 0, vx: 0, vy: 0, ax: 0, ay: 0, steer: 0, wang: [0, 0, 0, 0], rpm: 900, speed: 0, reverse: false, gear: 1, spec,
+      surfaceMu: [0, 0, 0, 0], w: [0, 0, 0, 0], alpha: [0, 0, 0, 0], kap: [0, 0, 0, 0], fz: [0, 0, 0, 0] };
+    r.vis.root.visible = false; mpLabel(r);
+  }).catch(() => {});
+}
+function mpDropRemote(id) { const r = mp.remotes.get(id); if (!r) return; if (r.vis) r.vis.remove(scene); mp.remotes.delete(id); }
+function mpSyncRemotes(list) {
+  const ids = new Set();
+  for (const p of list) {
+    if (p.id === net.id) continue; ids.add(p.id);
+    const r = mp.remotes.get(p.id);
+    if (r && r.car === p.car && r.paint === p.paint) { if (r.name !== p.name) { r.name = p.name; mpLabel(r); } continue; }
+    if (r) mpDropRemote(p.id);
+    mpAddRemote(p);
+  }
+  for (const id of [...mp.remotes.keys()]) if (!ids.has(id)) mpDropRemote(id);
+}
+function mpApplySession(s) {
+  if (!s) return; mp.session = s;
+  if (!MODES[s.map] || !MODES[s.map].some(m => m[0] === s.mode)) return;
+  setupSession(s.map, s.mode, GAME.paint);
+  GAME.started = true; GAME.paused = false; $('intro').hidden = true; audio.start(); buildMenu();
+  toast(s.mode === 'race' ? 'Гонка! Старт через 3 секунды' : 'Хост начал заезд');
+}
+function mpLeave() {
+  net.leave(); for (const id of [...mp.remotes.keys()]) mpDropRemote(id);
+  mp.session = null; mp.lastMe = ''; mp.fins.clear(); document.body.classList.remove('mpguest'); buildMenu();
+  if (GAME.track) setupSession();
+}
+net.on.roster = list => { mpSyncRemotes(list); mpRenderLobby(); };
+net.on.state = (id, m) => { const r = mp.remotes.get(id); if (!r || !m.d) return; r.buf.push({ at: performance.now(), d: m.d }); if (r.buf.length > 40) r.buf.shift(); r.p = m.p ?? r.p; if (m.f != null) r.fin = m.f; };
+net.on.left = id => { const r = mp.remotes.get(id); if (r) toast(r.name + ' вышел'); mpDropRemote(id); };
+net.on.session = s => mpApplySession(s);
+net.on.finish = (id, t) => { mp.fins.set(id, t); const r = mp.remotes.get(id); if (r) { r.fin = t; toast(`${r.name} финишировал: ${fmtT(t)} с`); } };
+net.on.closed = msg => { toast(msg); mpLeave(); };
+net.on.status = msg => { $('mpstatus').textContent = msg; };
+function mpStatus(t, err) { const el = $('mpstatus'); el.textContent = t; el.classList.toggle('err', !!err); }
+async function mpHost() {
+  mpStatus('Создаём комнату…');
+  try { const code = await net.host(mpMe()); mp.lastMe = JSON.stringify(mpMe()); mpStatus(''); buildMenu(); toast('Комната ' + code + ' — отправьте код друзьям'); }
+  catch (e) { mpStatus('Не удалось создать комнату: ' + (e.type || e.message || e), true); }
+}
+async function mpJoin() {
+  const code = $('mpcode').value.trim();
+  if (!/^\d{4}$/.test(code)) { mpStatus('Код — 4 цифры', true); return; }
+  mpStatus('Подключаемся к комнате ' + code + '…');
+  try { const s = await net.join(code, mpMe()); mp.lastMe = JSON.stringify(mpMe()); mpStatus(''); document.body.classList.add('mpguest'); buildMenu(); if (s) mpApplySession(s); else mpStatus('В комнате. Ждём, пока хост нажмёт «Поехали»'); }
+  catch (e) { mpStatus(e.message || String(e), true); }
+}
+function mpRenderLobby() {
+  const box = $('mp'); if (!box) return;
+  const inRoom = net.active;
+  $('mpform').hidden = inRoom; $('mproom').hidden = !inRoom;
+  $('mpbadge').hidden = !inRoom;
+  if (!inRoom) return;
+  const list = net.roster();
+  $('mpcodeview').textContent = net.code;
+  $('mplist').innerHTML = list.map(p => `<div class="mpp${p.id === net.id ? ' me' : ''}"><b>${esc(p.name)}${p.host ? ' · хост' : ''}${p.id === net.id ? ' (вы)' : ''}</b><span>${CARS[p.car] ? CARS[p.car].name : p.car}</span></div>`).join('');
+  $('mphint').textContent = net.isHost ? 'Отправьте код друзьям. Карту и режим выбираете вы — когда все зашли, жмите «Поехали»: заезд начнётся у всех. Для гонки выберите «Кольцо» → «Гонка».' : 'Карту и режим выбирает хост. Машину и цвет выбирайте сами.';
+  $('mpbadge').textContent = `Комната ${net.code} · ${list.length} ${list.length === 1 ? 'игрок' : list.length < 5 ? 'игрока' : 'игроков'}`;
+}
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+if (qp.has('mp')) { $('mp').hidden = false; $('mpsect').hidden = false; }   // multiplayer is still in testing: only with ?mp in the address
+$('mpname').value = store.get('mpname', '');
+$('mpname').oninput = () => { store.set('mpname', $('mpname').value.trim().slice(0, 16)); mpMeCheck(); };
+$('mphost').onclick = () => mpHost();
+$('mpjoin').onclick = () => mpJoin();
+$('mpleave').onclick = () => mpLeave();
+const lerpA = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
+function mpFrame(dt, now) {
+  if (!net.active) return;
+  const P = GAME.player, c = P.car;
+  if (now - mp.lastSend > 1000 / SEND_HZ && GAME.started) {
+    mp.lastSend = now;
+    const braking = P.ctl.brk > 0.05 && c.speed > 0.2 || (forced.on && forced.brk > 0.05) || ((c.reverse ? input.up : input.down) && c.speed < 0.2);
+    const fl = (braking ? 1 : 0) | (GAME.lights ? 2 : 0) | (GAME.hazard || GAME.ind === -1 ? 4 : 0) | (GAME.hazard || GAME.ind === 1 ? 8 : 0) | (c.reverse ? 16 : 0) | (GAME.high ? 32 : 0);
+    const r2 = v => Math.round(v * 100) / 100;
+    net.send({ t: 'st', d: [r2(c.x), r2(c.y), Math.round(c.yaw * 1e4) / 1e4, r2(c.vx), r2(c.vy), Math.round(c.steer * 1e3) / 1e3, r2(c.ax), r2(c.ay), Math.round(c.rpm), fl, GAME.mapId], p: Math.round(P.total || 0), f: P.finished ? P.finishT : null });
+  }
+  if (P.finished && GAME.mode === 'race' && mp.myFin == null) { mp.myFin = P.finishT; mp.fins.set(net.id, P.finishT); net.send({ t: 'fin', time: P.finishT }); }
+  const rt = now - MP_DELAY;
+  for (const r of mp.remotes.values()) {
+    if (!r.vis || !r.buf.length) continue;
+    const B = r.buf, last = B[B.length - 1];
+    if (now - last.at > 4000 || last.d[10] !== GAME.mapId) { r.vis.root.visible = false; continue; }
+    let a = B[0], b = B[0];
+    for (let i = B.length - 1; i >= 0; i--) if (B[i].at <= rt) { a = B[i]; b = B[Math.min(B.length - 1, i + 1)]; break; }
+    const span = b.at - a.at, t = span > 0 ? Math.min(1, Math.max(0, (rt - a.at) / span)) : 1, A = a.d, D = b.d, g = r.ghost;
+    const L = (i) => A[i] + (D[i] - A[i]) * t;
+    g.x = L(0); g.y = L(1); g.yaw = lerpA(A[2], D[2], t); g.vx = L(3); g.vy = L(4); g.steer = L(5); g.ax = L(6); g.ay = L(7); g.rpm = L(8);
+    g.speed = Math.hypot(g.vx, g.vy); const fl = D[9]; g.reverse = !!(fl & 16);
+    if (dt > 0) for (let i = 0; i < 4; i++) g.wang[i] += g.vx / (i < 2 ? g.spec.rf : g.spec.rr) * dt;
+    r.vis.root.visible = true;
+    r.vis.update(g, dt, { lights: !!(fl & 2), high: !!(fl & 32), indL: !!(fl & 4), indR: !!(fl & 8), braking: !!(fl & 1), night: GAME.night }, GAME.simT);
+  }
+  if (GAME.resultShown && GAME.mode === 'race' && $('mpstand')) $('mpstand').innerHTML = mpStandings();
+}
+function mpDots() { const o = []; for (const r of mp.remotes.values()) if (r.vis && r.vis.root.visible) o.push({ car: { x: r.ghost.x, y: r.ghost.y }, isBot: true }); return o; }
+function mpRaceEnts() { const o = []; for (const r of mp.remotes.values()) if (r.buf.length) o.push({ name: r.name, total: r.p, finished: r.fin != null, finishT: r.fin }); return o; }
+function mpStandings() {
+  const P = GAME.player, rows = [{ name: mpMe().name + ' (вы)', t: P.finished ? P.finishT : null }];
+  for (const r of mp.remotes.values()) rows.push({ name: r.name, t: mp.fins.get(r.id) ?? r.fin });
+  rows.sort((a, b) => (a.t ?? 1e9) - (b.t ?? 1e9));
+  return rows.map((x, i) => `<span>${i + 1}. ${esc(x.name)} — ${x.t != null ? fmtT(x.t) + ' с' : 'едет…'}</span>`).join('');
+}
+function mpResultHtml() {
+  const P = GAME.player; let place = 1;
+  for (const r of mp.remotes.values()) { const t = mp.fins.get(r.id) ?? r.fin; if (t != null && t < P.finishT) place++; }
+  return `<b>${place === 1 ? 'Победа!' : place + '-е место'}</b><span>Время: ${fmtT(P.finishT)} с · лучший круг ${fmtT(P.best)}</span><div id="mpstand" class="mpstand">${mpStandings()}</div>`;
 }
 
 function resize() { const w = innerWidth, h = innerHeight; gfx.resize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); document.body.classList.toggle('portrait', h > w); }
@@ -799,7 +956,13 @@ window.__game = {
       result: GAME.result ? { bot: GAME.result.winner.isBot, t: GAME.result.t } : null, falseStart: !!GAME.falseStart };
   },
   start() { startGame(); },
-  setCam(i) { GAME.cam = i; }, cams: () => CAMS.map((c, i) => ({ i, name: c.name, skip: !!c[GAME.carId]?.skip })),
+  setCam(i) { GAME.cam = i; },
+  // video capture: stop the animation loop and render frames at a fixed time step, at full resolution, without the HUD
+  manual(on) { GAME.manual = on; document.body.classList.toggle('rec', on); if (on) gfx.setScale(1); else { last = performance.now(); requestAnimationFrame(frame); } }, frameAt(t) { frame(t); }, setAuto(on) { GAME.autoPlayer = on; },
+  net: () => ({ active: net.active, code: net.code, isHost: net.isHost, id: net.id, roster: net.roster(), session: mp.session, fins: [...mp.fins.values()],
+    remotes: [...mp.remotes.values()].map(r => ({ name: r.name, car: r.car, vis: !!r.vis, visible: !!(r.vis && r.vis.root.visible), x: r.ghost ? +r.ghost.x.toFixed(2) : null, y: r.ghost ? +r.ghost.y.toFixed(2) : null, n: r.buf.length, fin: r.fin, ind: r.vis ? r.vis.L.indL.some(m => m.emissiveIntensity > 0) || r.vis.blinkOn : false })) }),
+  mpHost: () => mpHost(), mpJoin: code => { $('mpcode').value = code; return mpJoin(); }, mpLeave: () => mpLeave(), mpName: n => { $('mpname').value = n; $('mpname').oninput(); },
+  mpFinish(t) { GAME.player.finished = true; GAME.player.finishT = t; if (!GAME.result) GAME.result = { winner: GAME.player, t }; }, cams: () => CAMS.map((c, i) => ({ i, name: c.name, skip: !!c[GAME.carId]?.skip })),
   pick(nx, ny) {   // debug: which car mesh is under a screen point (NDC)
     const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(nx, ny), camera);
     const inv = GAME.player.vis.root.matrixWorld.clone().invert(); return rc.intersectObject(GAME.player.vis.root, true).slice(0, 4).map(h => ({ p: h.point.clone().applyMatrix4(inv).toArray().map(x => +x.toFixed(3)), nrm: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).transformDirection(inv).toArray().map(x => +x.toFixed(3)) : null, uv: h.uv ? [h.uv.x, h.uv.y].map(x => +x.toFixed(3)) : null, n: h.object.name, m: (Array.isArray(h.object.material) ? h.object.material[0] : h.object.material).name || h.object.material.type, op: h.object.material.opacity, tr: h.object.material.transparent, d: +h.distance.toFixed(2) }));

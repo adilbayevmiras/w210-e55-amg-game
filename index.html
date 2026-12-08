@@ -72,6 +72,15 @@ body.hud-off .hud{display:none}
 #loading{color:#d0d6df;font-size:13px;margin-top:8px}
 .credit{font-size:11px;color:#8d96a3;margin-top:12px}
 
+.mp{display:flex;flex-direction:column;gap:6px}.mprow{display:flex;gap:6px;align-items:center}
+.mprow input{flex:1;min-width:0;height:40px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.06);color:#fff;padding:0 12px;font-size:15px;font-weight:700}
+.mpcode{flex:1;font-weight:800}.mpcode b{font-size:22px;letter-spacing:3px;color:#ffd24a}
+#mplist{display:flex;flex-direction:column;gap:4px}.mpp{display:flex;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:rgba(255,255,255,.05);font-size:13px}.mpp.me{outline:1px solid rgba(255,210,74,.5)}.mpp span{color:#aab3bf}
+.mphint{font-size:12px;color:#aab3bf;margin:2px 0 0}#mpstatus{font-size:12px;color:#aab3bf;min-height:0}#mpstatus.err{color:#ff7b7b}
+.mpguest #maps,.mpguest #modes{pointer-events:none;opacity:.45}
+#mpbadge{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 150px);z-index:6;padding:5px 9px;border-radius:10px;background:rgba(10,12,16,.6);font-size:12px;font-weight:800;pointer-events:none}
+.mpstand{display:flex;flex-direction:column;gap:2px;margin-top:6px}
+body.rec>*:not(#c){display:none!important}
 .sect{font-size:12px;font-weight:800;color:#aab3bf;margin:14px 0 6px}
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .tile{display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.05);min-height:64px}
@@ -205,6 +214,7 @@ body.lm #offroad{display:none!important}
 <div id="resultbox" class="panel" hidden></div>
 <div id="offroad" hidden>Вы на траве — сцепление ниже</div>
 <div id="toast" hidden></div>
+<div id="mpbadge" hidden></div>
 <div id="err" hidden></div>
 
 <div id="intro">
@@ -213,6 +223,18 @@ body.lm #offroad{display:none!important}
     <p id="cdesc">M113 V8 · 354 л.с. · 1710 кг. Физика сверена с замерами Car and Driver и Road &amp; Track.</p>
     
     <p class="touchhint">На телефоне: кнопки ◀ ▶ — руль, ГАЗ, ТОРМОЗ (стоя — задний ход), РУЧНИК; переключатели вверху и в меню ⋯.</p>
+    <div class="sect" id="mpsect" hidden>Играть с друзьями</div>
+    <div class="mp" id="mp" hidden>
+      <div id="mpform">
+        <div class="mprow"><input id="mpname" maxlength="16" placeholder="Ваше имя" autocomplete="off"><button class="chip" id="mphost">Создать комнату</button></div>
+        <div class="mprow"><input id="mpcode" inputmode="numeric" maxlength="4" placeholder="Код комнаты" autocomplete="off"><button class="chip" id="mpjoin">Войти</button></div>
+      </div>
+      <div id="mproom" hidden>
+        <div class="mprow"><div class="mpcode">Комната <b id="mpcodeview"></b></div><button class="chip" id="mpleave">Выйти</button></div>
+        <div id="mplist"></div><p class="mphint" id="mphint"></p>
+      </div>
+      <div id="mpstatus"></div>
+    </div>
     <div class="sect">Машина</div><div class="tiles cars" id="cars"></div>
     <div class="sect">Карта</div><div class="tiles" id="maps"></div>
     <div class="sect">Режим</div><div class="chips" id="modes"></div>

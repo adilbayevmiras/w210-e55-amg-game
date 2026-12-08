@@ -2,7 +2,7 @@
 # export + optimise one car into the game folder
 set -e
 c=$1; cd /home/claude/cars
-CAR=$c timeout 3000 python3 tools/gen_export.py > $c/export.log 2>&1
+[ -n "$SKIP_EXPORT" ] || CAR=$c timeout 3000 python3 tools/gen_export.py > $c/export.log 2>CAR=$c timeout 3000 python3 tools/gen_export.py > $c/export.log 2>&11
 GT=/home/claude/tools_gt/node_modules/.bin/gltf-transform; t=/tmp/gt_$c; rm -rf $t; mkdir -p $t
 python3 tools/fix_glb.py $c/out/car.glb $t/f.glb
 $GT dedup $t/f.glb $t/a.glb >/dev/null; $GT prune $t/a.glb $t/b.glb >/dev/null
