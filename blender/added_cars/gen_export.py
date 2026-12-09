@@ -161,8 +161,8 @@ if cfg.get('wheel_auto') or boxes:
         lo2, hi2 = P.min(0), P.max(0); c = (lo2 + hi2) / 2
         for k in WC:
             w = WC[k]; r = WR[k]
-            if np.hypot(c[0] - w[0], c[2] - w[2]) < r * 0.5 and (hi2[0] - lo2[0]) < 2.1 * r and (hi2[2] - lo2[2]) < 2.1 * r and lo2[2] > -0.02 \
-               and np.sign(c[1]) == np.sign(w[1]) and abs(c[1]) > abs(w[1]) - 0.4 and abs(c[1]) < abs(w[1]) + 0.2: return True
+            if np.sign(c[1]) != np.sign(w[1]) or not (abs(w[1]) - 0.4 < abs(c[1]) < abs(w[1]) + 0.2): continue
+            if np.hypot(P[:, 0] - w[0], P[:, 2] - w[2]).max() < r * 1.0: return True   # every vertex inside the wheel disc: spokes, caps, bolts
         return False
     loose_pick([o for o in meshes() if touches(o)], pick)
 # wheel parts: anything that sits inside a wheel cylinder; merged per-axle objects are split by side first
