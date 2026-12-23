@@ -1,3 +1,4 @@
+import { WashStation } from './wash.js';
 import { asphaltShading } from './astana/city.js';
 // Maps. Every track exposes: nearest(x,y,hint)->{i,lat,p,s}, surfaceMu(lat), wall(lat)->limit|null, startPose(slot),
 // update(sCar), dispose(), closed, length, pts [{x,y,h,s}], name, minimap.
@@ -211,6 +212,7 @@ export class LotTrack extends BaseTrack {
   nearest(x, y) { return { i: 0, lat: Math.max(Math.abs(x), Math.abs(y)) > 200 ? 999 : 0, p: this.pts[0], s: 0 }; }
   surfaceMu(lat) { return lat > 100 ? 0.6 : 1.0; }
   build() {
+    this.washSt = new WashStation(34, -46, -Math.PI / 2); this.group.add(this.washSt.group);
     const tex = canvasTex(512, 512, (g, w, h) => {
       g.fillStyle = '#505459'; g.fillRect(0, 0, w, h); noise(g, w, h, 20);
       g.strokeStyle = 'rgba(240,240,240,0.85)'; g.lineWidth = 3; g.setLineDash([]);

@@ -39,7 +39,8 @@ export class Smoke {
     this.points = new THREE.Mesh(g, this.mat); this.points.frustumCulled = false; this.points.renderOrder = 5; scene.add(this.points);
     this.acc = new Float32Array(16);
   }
-  setNight(n) { this.mat.uniforms.tint.value.set(n ? 0x2c3036 : 0x9ea3a9); }
+  setNight(n) { this.night = n; const s = this.spray; this.mat.uniforms.tint.value.set(s === 'snow' ? (n ? 0x4a5564 : 0xe6ecf3) : s === 'rain' ? (n ? 0x2a3038 : 0xaab4be) : n ? 0x2c3036 : 0x9ea3a9); }
+  setSpray(s) { this.spray = s; this.setNight(this.night); }   // the same puffs serve as snow dust and water spray
   setViewport() {}
   // emit for wheel k (0..): rate in puffs/s, at world pos (x,y,z three coords) with ground velocity (vx,vz)
   emit(key, dt, rate, x, z, vx, vz) {

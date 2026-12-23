@@ -164,7 +164,7 @@ export function waterMaterial() {
   g.putImageData(img, 0, 0);
   const nt = new THREE.CanvasTexture(c); nt.wrapS = nt.wrapT = THREE.RepeatWrapping; nt.repeat.set(60, 60);
   const m = new THREE.MeshStandardMaterial({ color: 0x1b3f52, roughness: 0.06, metalness: 0.0, normalMap: nt, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 1.25 });
-  m.userData.time = { value: 0 };
+  m.defines = Object.assign(m.defines || {}, { WX_WATER: '' }); m.userData.time = { value: 0 };
   m.onBeforeCompile = sh => {
     sh.uniforms.uTime = m.userData.time;
     sh.fragmentShader = 'uniform float uTime;\n' + sh.fragmentShader.replace('#include <normal_fragment_maps>', `
@@ -181,39 +181,67 @@ export function waterMaterial() {
 
 // Facade shader for instanced buildings: per-instance floors / window grid from world position, glass vs wall
 // roughness and metalness, randomly lit windows at night. aStyle = (seed, glassiness, floorH, bayW)
+// shop signs: invented generic words (no brands), 4 x 6 atlas
+function signAtlas() {
+  const W = ['ДҮКЕН', 'ДӘРІХАНА', 'КОФЕ', 'НАН', 'АЗЫҚ-ТҮЛІК', 'ШАШТАРАЗ', 'ГҮЛДЕР', 'АСХАНА', 'ОПТИКА', 'КІТАП', 'ДОНЕР', 'СПОРТЗАЛ', 'СҰЛУЛЫҚ', 'КИІМ', 'БАЛАЛАР ӘЛЕМІ', 'ХИМЧИСТКА', 'РЕМОНТ', 'САЛАТ-БАР', 'ТОЙХАНА', 'ЕМХАНА', 'ТІЛ МЕКТЕБІ', 'ЗЕРГЕР', 'АВТОБӨЛШЕК', 'МАНТЫ'], K = ['#c2272d', '#14713f', '#4a2c1a', '#c9861a', '#1759a8', '#222428', '#a02563', '#c4501b', '#0f7f8c', '#3a3f86', '#b3261e', '#1b1c1f'];
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 768; const g = c.getContext('2d'); W.forEach((t, i) => { const x = i % 4 * 256, y = Math.floor(i / 4) * 128; g.fillStyle = K[(i * 5) % 12]; g.fillRect(x, y, 256, 128); g.fillStyle = '#fff'; let f = 62; do { g.font = `800 ${f}px Montserrat, Arial, sans-serif`; f -= 3; } while (g.measureText(t).width > 224); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x + 128, y + 66); });
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+// Facade shader for instanced buildings. Windows are laid out from each wall's own edge (whole bays, no cut windows at the corners).
+// aStyle = (seed, glassiness, floor height, bay width). Kinds by seed: panel block with balconies, brick with piers, ribbed offices, curtain wall.
 export function facadeMaterial() {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0.0 });
-  m.userData.night = { value: 0 };
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0.0 }); m.userData.night = { value: 0 }; const atlas = signAtlas();
   m.onBeforeCompile = sh => {
-    sh.uniforms.uNight = m.userData.night;
-    sh.vertexShader = 'attribute vec4 aStyle; varying vec4 vStyle; varying vec3 vWP; varying vec3 vWN;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
-      vec4 wp4 = modelMatrix * instanceMatrix * vec4(transformed, 1.0); vWP = wp4.xyz; vStyle = aStyle;
-      vWN = normalize(mat3(modelMatrix * instanceMatrix) * objectNormal);`);
-    sh.fragmentShader = 'uniform float uNight; varying vec4 vStyle; varying vec3 vWP; varying vec3 vWN;\nfloat h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n' + sh.fragmentShader
+    sh.uniforms.uNight = m.userData.night; sh.uniforms.uSigns = { value: atlas };
+    sh.vertexShader = 'attribute vec4 aStyle; varying vec4 vStyle; varying vec4 vUW; varying vec3 vFN;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+      vec3 sc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)), lp = position * sc; vStyle = aStyle; vFN = normal; float base = instanceMatrix[3][1];
+      if (abs(normal.x) > 0.5) vUW = vec4((normal.x > 0.0 ? -lp.z : lp.z) + sc.z * 0.5, lp.y + base, sc.z, sc.y + base); else vUW = vec4((normal.z > 0.0 ? lp.x : -lp.x) + sc.x * 0.5, lp.y + base, sc.x, sc.y + base);
+      if (base > 1.0) vStyle.x = -vStyle.x - 1.0;`);
+    sh.fragmentShader = 'uniform float uNight; uniform sampler2D uSigns; varying vec4 vStyle; varying vec4 vUW; varying vec3 vFN;\nfloat h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n' + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float side = step(abs(vWN.y), 0.5);
-        float u = abs(vWN.x) > abs(vWN.z) ? vWP.z : vWP.x;
-        float fh = vStyle.z, bw = vStyle.w;
-        vec2 cell = vec2(floor(u / bw), floor((vWP.y - 1.0) / fh));
-        vec2 f = vec2(fract(u / bw), fract((vWP.y - 1.0) / fh));
-        float ground = step(vWP.y, 4.2);
-        float win = side * (1.0 - ground) * step(0.12 + 0.18 * (1.0 - vStyle.y), f.x) * step(f.x, 0.88 + 0.1 * vStyle.y) * step(0.22, f.y) * step(f.y, 0.9);
-        float spandrel = side * (1.0 - win) * step(fract(vWP.y / fh), 0.06) * 0.25;
-        vec3 glass = mix(vec3(0.16, 0.22, 0.27), vec3(0.32, 0.42, 0.5), h21(cell + vStyle.x) * 0.6);
-        diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - spandrel), glass, win);
-        diffuseColor.rgb *= mix(1.0, 0.82, ground * side);
-        // fade the window grid out where cells get smaller than a couple of pixels (no shimmer at distance)
-        float aa = clamp(1.6 - max(fwidth(u / bw), fwidth(vWP.y / fh)) * 2.2, 0.0, 1.0);
-        float far = side * (1.0 - ground) * (1.0 - aa);
-        diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, glass, 0.5), far);
-        win *= aa;
-        float lit = win * step(0.58, h21(cell * 1.37 + vStyle.x * 7.1)) * uNight;
-        float litFar = far * uNight * 0.05;
-        vec3 litCol = mix(vec3(1.0, 0.78, 0.48), vec3(0.85, 0.92, 1.0), h21(cell + 3.3));
+        float side = step(abs(vFN.y), 0.5), up = step(0.5, vFN.y), topPart = step(vStyle.x, -0.5), seed = abs(vStyle.x);
+        float glassy = step(0.55, vStyle.y), kind = floor(fract(seed * 0.377) * 3.0), H = vUW.w, y = vUW.y, u = vUW.x, W = vUW.z;
+        vec2 dSx = vec2(dFdx(vUW.x) / 23.5, dFdx(vUW.y) / 6.6), dSy = vec2(dFdy(vUW.x) / 23.5, dFdy(vUW.y) / 6.6);
+        float shop = (1.0 - topPart) * step(0.42, fract(seed * 0.731) + glassy * 0.35), g0 = mix(1.2, 4.6, shop) * (1.0 - topPart);
+        float nb = max(1.0, floor(W / vStyle.w + 0.5)), bw = W / nb, fh = vStyle.z, top = H - 1.1; float nf = max(1.0, floor((top - g0) / fh)); fh = (top - g0) / nf;
+        vec2 cell = vec2(floor(u / bw), floor((y - g0) / fh)), f = vec2(fract(u / bw), fract((y - g0) / fh));
+        float body = side * step(g0, y) * step(y, top);
+        vec2 px = vec2(fwidth(u / bw), fwidth(y / fh)); float aa = clamp(1.6 - max(px.x, px.y) * 2.2, 0.0, 1.0);
+        float mx = mix(0.20, 0.05, glassy), my0 = mix(0.26, 0.04, glassy), my1 = mix(0.86, 0.93, glassy);
+        #define BOX(v, a, b, p) (smoothstep(a - p, a + p, v) * (1.0 - smoothstep(b - p, b + p, v)))
+        float win = body * BOX(f.x, mx, 1.0 - mx, px.x * 0.7) * BOX(f.y, my0, my1, px.y * 0.7);
+        vec3 wall = diffuseColor.rgb; float n1 = h21(floor(vec2(u, y) * 2.0) + seed), balc = 0.0, frame = 0.0;
+        // wall relief painted as light and shade: panel joints, piers, floor bands, cornice, plinth
+        if (glassy < 0.5) {
+          wall *= 0.97 + 0.05 * n1;
+          if (kind < 0.5) { wall *= 1.0 - 0.16 * body * aa * max(1.0 - smoothstep(0.0, 0.02 + px.x, min(f.x, 1.0 - f.x)), 1.0 - smoothstep(0.0, 0.025 + px.y, min(f.y, 1.0 - f.y))); balc = body * step(0.60, h21(vec2(cell.x, floor(seed * 7.0)))) * step(1.5, nf); }
+          else if (kind < 1.5) { float pier = 1.0 - smoothstep(0.08, 0.10 + px.x, min(f.x, 1.0 - f.x)); wall *= mix(0.90, 1.08, pier * body); wall *= 1.0 - 0.10 * body * aa * step(0.5, fract(y * 3.2)) * (1.0 - pier); }
+          else { wall *= 1.0 - 0.14 * body * (1.0 - smoothstep(0.10, 0.13 + px.y, f.y)); balc = body * step(0.75, h21(vec2(cell.x, floor(seed * 5.0)))); }
+          if (balc > 0.5) { float slab = BOX(f.y, 0.0, 0.07, px.y), rail = BOX(f.y, 0.07, 0.40, px.y); wall = mix(wall * 0.55, wall * 1.12, max(slab, 0.0)); vec3 rc = mix(vec3(0.80), diffuseColor.rgb * 0.8 + 0.1, step(0.5, fract(seed * 3.1))); wall = mix(wall, rc * (0.86 + 0.14 * step(0.5, fract(u * 5.0))), rail * aa); win = body * BOX(f.x, 0.08, 0.92, px.x) * BOX(f.y, 0.40, 0.94, px.y); }
+        }
+        // window: frame, central mullion, sill shadow, sky gradient on the pane
+        float in1 = win * BOX(f.x, mx + 0.035, 1.0 - mx - 0.035, px.x) * BOX(f.y, my0 + 0.03, my1 - 0.03, px.y); frame = clamp(win - in1, 0.0, 1.0) * (1.0 - glassy * 0.4); float mull = (1.0 - glassy) * in1 * (1.0 - smoothstep(0.015, 0.02 + px.x, abs(f.x - 0.5))) * aa;
+        vec3 glass = mix(vec3(0.10, 0.14, 0.18), vec3(0.30, 0.40, 0.48), 0.25 + 0.5 * f.y * h21(cell + seed) + 0.25 * glassy); glass = mix(glass, glass * diffuseColor.rgb * 1.7, glassy * 0.6);
+        float curt = (1.0 - glassy) * step(0.55, h21(cell * 1.7 + seed)) * step(f.y, my1) * step(mix(0.5, 0.8, h21(cell + 9.1)), abs(f.x - 0.5) * 2.0 + 0.25); glass = mix(glass, vec3(0.55, 0.53, 0.48), curt * 0.6);
+        glass *= 1.0 - 0.45 * smoothstep(my1 - 0.14, my1, f.y) * (1.0 - glassy);
+        vec3 fc = mix(vec3(0.86, 0.87, 0.88), vec3(0.20, 0.22, 0.25), max(glassy, step(0.6, fract(seed * 1.9)))); vec3 c1 = mix(wall, fc, max(frame, mull)); c1 = mix(c1, glass, in1 * (1.0 - mull)); float winA = in1 * (1.0 - mull) * aa;
+        vec3 mean = mix(wall, glass, (1.0 - 2.0 * mx) * (my1 - my0) * 0.8); vec3 col = mix(mean, c1, aa); col = mix(wall, col, body);
+        // ground floor: glazed shop fronts with doors and signs, or a dark plinth with entrances
+        float gnd = side * (1.0 - topPart) * step(y, g0), sw = W / max(1.0, floor(W / 7.0 + 0.5)); vec2 sc2 = vec2(floor(u / sw), 0.0); float su = fract(u / sw), hs = h21(sc2 + seed); float shopGlass = 0.0; vec3 signE = vec3(0.0);
+        if (gnd > 0.5) {
+          if (shop > 0.5) { float pil = 1.0 - smoothstep(0.05, 0.06, min(su, 1.0 - su)); vec3 b = diffuseColor.rgb * 0.62; shopGlass = (1.0 - pil) * step(0.45, y) * step(y, 3.2); float mul = step(0.94, fract(su * 4.0)) + step(3.12, y); vec3 gl = mix(vec3(0.10, 0.12, 0.14), vec3(0.34, 0.33, 0.30), smoothstep(0.4, 2.6, y) * h21(sc2 + 3.0)); b = mix(b, mix(gl, vec3(0.15), min(1.0, mul)), shopGlass); shopGlass *= 1.0 - min(1.0, mul); float door = step(abs(su - 0.62), 0.09) * step(y, 2.5); b = mix(b, vec3(0.20, 0.23, 0.26) + 0.10 * step(0.02, abs(su - 0.62)), door * (1.0 - pil));
+            if (hs > 0.22 && y > 3.35 && y < 4.45 && su > 0.08 && su < 0.92) { float id = floor(h21(sc2 + seed * 1.3) * 24.0); vec2 uv = vec2((su - 0.08) / 0.84, (y - 3.35) / 1.1); vec3 s = textureGrad(uSigns, (vec2(mod(id, 4.0), 5.0 - floor(id / 4.0)) + clamp(uv, 0.02, 0.98)) / vec2(4.0, 6.0), dSx, dSy).rgb; b = s; signE = s; } col = b; }
+          else { col = diffuseColor.rgb * 0.55 * (0.92 + 0.1 * n1); }
+        }
+        col = mix(col, wall * 1.10, side * step(top, y)); col *= 1.0 - 0.35 * side * BOX(y, top - 0.35, top, 0.05);
+        if (up > 0.5) col = vec3(0.33, 0.34, 0.35) * (0.85 + 0.3 * h21(floor(vUW.xy * 1.5)));
+        diffuseColor.rgb = col; win = max(winA * body, shopGlass * gnd);
+        float lit = winA * body * step(0.62, h21(cell * 1.37 + seed * 7.1)) * uNight * (1.0 - 0.6 * glassy), litFar = body * (1.0 - aa) * uNight * 0.06; vec3 litCol = mix(vec3(1.0, 0.74, 0.42), vec3(0.85, 0.92, 1.0), step(0.7, h21(cell + 3.3)));
+        vec3 litG = (signE * 1.1 + vec3(1.0, 0.86, 0.64) * shopGlass * gnd * step(0.3, hs) * 0.8) * uNight;
       `)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.08, win);')
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor, 0.85, win);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += litCol * lit * 0.9 + vec3(1.0, 0.84, 0.6) * litFar;');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.10, win);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = mix(metalnessFactor, mix(0.55, 0.85, step(0.55, vStyle.y)), win);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += litCol * lit * 0.75 + vec3(1.0, 0.84, 0.6) * litFar + litG;');
   };
   return m;
 }

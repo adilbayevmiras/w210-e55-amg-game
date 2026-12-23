@@ -1,8 +1,9 @@
 // WebAudio sound: cross-plane V8 driven by rpm/throttle (firing frequency = rpm/60*4, plus the half-order
 // "burble" each bank produces with the uneven 1-5-4-2-6-3-7-8 firing order), intake, wind, tyre squeal,
 // indicator relay, door thud and horn. Starts only after a user gesture.
+import { renderLoop, bandGains, BANDS } from './exhaust.js';
 export class EngineAudio {
-  constructor() { this.ctx = null; this.prof = EngineAudio.PROFILES.w210; }
+  constructor() { this.ctx = null; this.pT = 0; this.cabin = false; this.prof = EngineAudio.PROFILES.w210; }
   // w210: M113 with a road exhaust; gt3: M159 6.2 dry-sump V8 with open race exhaust (harder edge, less burble, revs to 7500)
   static PROFILES = {
     w210: { mix: [0.55, 0.35, 0.12, 0.18], gain: 0.16, lp0: 260, lpT: 2200, lpR: 0.12, rpmN: 6000, intake: 0.05, wob: 0.12 },
@@ -17,8 +18,17 @@ export class EngineAudio {
   };
   setProfile(id) {
     this.prof = EngineAudio.PROFILES[id] || EngineAudio.PROFILES.w210;
+    if (this.ctx) this.loadLoops();
     if (this.ctx) { this.oscs.forEach((s, i) => s.g.gain.value = this.prof.mix[i]); this.lfoG.gain.value = this.prof.wob; }
   }
+  // exhaust loops for this engine; the Huracan keeps its own voice
+  loadLoops() {
+    const id = Object.keys(EngineAudio.PROFILES).find(k => EngineAudio.PROFILES[k] === this.prof), X = { w210: { cyl: 8, pipe: [2.55, 2.95], bright: 0.42, gain: 1.0 }, gt3: { cyl: 8, pipe: [1.5, 1.7], bright: 0.85, gain: 1.25 }, x7: { cyl: 8, pipe: [2.6, 2.7], bright: 0.4, gain: 0.8 }, maybach: { cyl: 8, pipe: [3.2, 3.5], bright: 0.15, gain: 0.45 }, lc300: { cyl: 6, pipe: [2.9, 3.0], bright: 0.3, gain: 0.7 }, camry: { cyl: 4, pipe: [3.1, 3.1], bright: 0.2, gain: 0.5 }, tucson: { cyl: 4, pipe: [2.9, 2.9], bright: 0.2, gain: 0.48 } }[id];
+    if (this.loopId === id) return; this.loopId = id; if (this.loops) for (const l of this.loops) { try { l.s.stop(); } catch (e) {} l.s.disconnect(); } this.loops = null; this.xcfg = X; if (!X) return;
+    const c = this.ctx, rate = 32000; this.loops = BANDS.map((rpm, i) => { const r = renderLoop({ rpm, cyl: X.cyl, pipe: X.pipe, bright: X.bright, rate, cycles: rpm < 1000 ? 8 : 14, seed: 11 + i * 97 }), b = c.createBuffer(2, r.N, rate); b.getChannelData(0).set(r.L); b.getChannelData(1).set(r.R); const s = c.createBufferSource(); s.buffer = b; s.loop = true; const g = c.createGain(); g.gain.value = 0; s.connect(g); g.connect(this.exIn); s.start(0, Math.random() * r.N / rate); return { s, g, rpm }; });
+  }
+  // crackle in the exhaust when the throttle shuts at high revs
+  pops(rpm) { const c = this.ctx, t = c.currentTime; for (let k = 0, n = 2 + Math.floor(Math.random() * 4); k < n; k++) { const s = c.createBufferSource(), g = c.createGain(), f = c.createBiquadFilter(), at = t + 0.05 + Math.random() * 0.55; s.buffer = this.noiseBuf; f.type = 'bandpass'; f.frequency.value = 180 + Math.random() * 260; f.Q.value = 1.1; g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.35 + Math.random() * 0.4, at + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.05 + Math.random() * 0.05); s.connect(f); f.connect(g); g.connect(this.master); s.start(at, Math.random()); s.stop(at + 0.15); } }
   // sequential gearbox ignition cut: a short dip and an exhaust pop
   shiftCut() { if (!this.ctx) return; const t = this.ctx.currentTime; this.eng.gain.cancelScheduledValues(t); this.eng.gain.setTargetAtTime(0.02, t, 0.01); this.blip(95, 0.07, 0.35, 'sawtooth'); this.blip(180, 0.04, 0.18, 'square'); }
   start() {
@@ -33,6 +43,9 @@ export class EngineAudio {
     for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(2.2 * x); } shaper.curve = curve;
     this.eng.connect(shaper); shaper.connect(this.lp); this.lp.connect(this.master);
     this.oscs = [];
+    // sampled exhaust path: load-dependent low-pass, body boom, gentle limiter
+    this.exIn = c.createGain(); this.exLP = c.createBiquadFilter(); this.exLP.type = 'lowpass'; this.exLP.frequency.value = 900; this.exLP.Q.value = 0.5; this.exLow = c.createBiquadFilter(); this.exLow.type = 'peaking'; this.exLow.frequency.value = 95; this.exLow.Q.value = 0.9; this.exLow.gain.value = 5; this.exG = c.createGain(); this.exG.gain.value = 0;
+    const lim = c.createDynamicsCompressor(); lim.threshold.value = -12; lim.ratio.value = 6; lim.attack.value = 0.004; lim.release.value = 0.12; this.exIn.connect(this.exLP); this.exLP.connect(this.exLow); this.exLow.connect(this.exG); this.exG.connect(lim); lim.connect(this.master);
     const mk = (type, mult, gain) => { const o = c.createOscillator(); o.type = type; const g = c.createGain(); g.gain.value = gain; o.connect(g); g.connect(this.eng); o.start(); this.oscs.push({ o, mult, g }); };
     mk('sawtooth', 1.0, 0.55);   // firing order (4th)
     mk('sawtooth', 0.5, 0.35);   // bank burble (2nd)
@@ -41,7 +54,7 @@ export class EngineAudio {
     // slow random wobble on the burble so idle sounds uneven
     this.lfo = c.createOscillator(); this.lfo.frequency.value = 3.3; this.lfoG = c.createGain(); this.lfoG.gain.value = 0.12; this.lfo.connect(this.lfoG); this.lfoG.connect(this.oscs[1].g.gain); this.lfo.start();
     // noise sources
-    const buf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const buf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; this.noiseBuf = buf;
     const noise = () => { const s = c.createBufferSource(); s.buffer = buf; s.loop = true; s.start(); return s; };
     this.intake = c.createGain(); this.intake.gain.value = 0; const bi = c.createBiquadFilter(); bi.type = 'bandpass'; bi.frequency.value = 900; bi.Q.value = 0.8; noise().connect(bi); bi.connect(this.intake); this.intake.connect(this.master);
     this.wind = c.createGain(); this.wind.gain.value = 0; const bw = c.createBiquadFilter(); bw.type = 'lowpass'; bw.frequency.value = 450; noise().connect(bw); bw.connect(this.wind); this.wind.connect(this.master);
@@ -58,7 +71,12 @@ export class EngineAudio {
     const t = this.ctx.currentTime, f = Math.max(20, rpm / 60 * (this.prof.ord || 4));
     for (const s of this.oscs) s.o.frequency.setTargetAtTime(f * s.mult, t, 0.015);
     const load = 0.25 + 0.75 * thr, Pp = this.prof;
-    this.eng.gain.setTargetAtTime(Pp.gain * load * (0.55 + 0.45 * Math.min(rpm / Pp.rpmN, 1.1)), t, 0.05);
+    if (this.loops) {   // sampled exhaust carries the sound, the oscillator stack only adds a little edge
+      const G = bandGains(rpm); this.loops.forEach((l, i) => { l.s.playbackRate.setTargetAtTime(Math.max(0.3, rpm / l.rpm), t, 0.02); l.g.gain.setTargetAtTime(G[i], t, 0.04); });
+      this.exG.gain.setTargetAtTime(this.xcfg.gain * (this.cabin ? 0.5 : 0.95) * (0.42 + 0.58 * thr) * (0.62 + 0.5 * Math.min(1, rpm / Pp.rpmN)), t, 0.05); this.exLP.frequency.setTargetAtTime((this.cabin ? 0.45 : 1) * (420 + 700 * this.xcfg.bright + (1500 + 2600 * this.xcfg.bright) * thr + rpm * 0.16), t, 0.05);
+      if (this.pT > 0.7 && thr < 0.15 && rpm > 3000 && this.xcfg.bright > 0.35) this.pops(rpm); this.pT += (thr - this.pT) * 0.25;
+    }
+    this.eng.gain.setTargetAtTime((this.loops ? 0.10 : 1) * Pp.gain * load * (0.55 + 0.45 * Math.min(rpm / Pp.rpmN, 1.1)), t, 0.05);
     this.lp.frequency.setTargetAtTime(Pp.lp0 + Pp.lpT * thr * Math.min(1, rpm / (Pp.rpmN * 0.83)) + rpm * Pp.lpR, t, 0.05);
     this.intake.gain.setTargetAtTime(Pp.intake * thr * (rpm / Pp.rpmN) ** 1.5, t, 0.05);
     this.wind.gain.setTargetAtTime(0.10 * Math.min(1.5, (speed / 45) ** 2), t, 0.1);
@@ -71,6 +89,11 @@ export class EngineAudio {
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur + 0.02);
   }
+  spray(tool) {
+    if (!this.ctx) return; const c = this.ctx, t = c.currentTime; if (!this.sprG) { const s = c.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true; this.sprF = c.createBiquadFilter(); this.sprF.type = 'bandpass'; this.sprF.Q.value = 0.6; this.sprG = c.createGain(); this.sprG.gain.value = 0; s.connect(this.sprF); this.sprF.connect(this.sprG); this.sprG.connect(this.master); s.start(); }
+    const P = { foam: [1300, 0.10], water: [3200, 0.20], wax: [2200, 0.09], dry: [700, 0.28] }[tool]; if (P) this.sprF.frequency.setTargetAtTime(P[0], t, 0.03); this.sprG.gain.setTargetAtTime(P ? P[1] : 0, t, 0.04);
+  }
+  stream() { if (!this.ctx) return null; if (!this.dst) { this.dst = this.ctx.createMediaStreamDestination(); this.master.connect(this.dst); } return this.dst.stream; }
   tick(on) { this.blip(on ? 2600 : 1900, 0.025, 0.08); }
   click() { this.blip(1400, 0.02, 0.06); }
   thud() { this.blip(70, 0.18, 0.5, 'sine'); this.blip(140, 0.08, 0.2, 'triangle'); }

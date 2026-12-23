@@ -22,6 +22,7 @@ export class Net {
   }
   host(me) {
     return new Promise((res, rej) => {
+      setTimeout(() => { if (!this.peer) rej(new Error('сервер комнат не отвечает')); }, 15000);
       const tryCode = (left) => {
         const code = String(1000 + Math.floor(Math.random() * 9000)), p = this._peer(PREFIX + code);
         p.on('open', id => { this.peer = p; this.isHost = true; this.code = code; this.id = id; this.players.set(id, me); this._wireHost(); this.emit('roster', this.roster()); res(code); });
@@ -46,11 +47,11 @@ export class Net {
   _hostMsg(c, m) {
     if (m.t === 'hello') {
       if (this.conns.size >= 7) { c.send({ t: 'full' }); setTimeout(() => c.close(), 300); return; }
-      this.conns.set(c.peer, c); this.players.set(c.peer, { name: String(m.name || 'Игрок').slice(0, 16), car: m.car, paint: m.paint | 0 });
+      this.conns.set(c.peer, c); this.players.set(c.peer, { name: String(m.name || 'Игрок').slice(0, 16), car: m.car, paint: m.paint | 0, rim: String(m.rim || 'stock').slice(0, 10) });
       c.send({ t: 'welcome', id: c.peer, session: this.session || null });
       this._bcast({ t: 'roster', p: this.roster() }); this.emit('roster', this.roster());
     } else if (m.t === 'st') { this._bcast(m, c.peer); this.emit('state', c.peer, m); }
-    else if (m.t === 'me') { const p = this.players.get(c.peer); if (p) { p.car = m.car; p.paint = m.paint | 0; p.name = String(m.name || p.name).slice(0, 16); } this._bcast({ t: 'roster', p: this.roster() }); this.emit('roster', this.roster()); }
+    else if (m.t === 'me') { const p = this.players.get(c.peer); if (p) { p.car = m.car; p.paint = m.paint | 0; p.rim = String(m.rim || 'stock').slice(0, 10); p.name = String(m.name || p.name).slice(0, 16); } this._bcast({ t: 'roster', p: this.roster() }); this.emit('roster', this.roster()); }
     else if (m.t === 'fin') { const r = { t: 'fin', id: c.peer, time: m.time }; this._bcast(r, c.peer); this.emit('finish', c.peer, m.time); }
   }
   join(code, me) {

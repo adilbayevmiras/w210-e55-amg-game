@@ -7,6 +7,9 @@ import * as L from './landmarks.js';
 import { landmarkMaterials } from './landmarks.js';
 import { waterMaterial, facadeMaterial } from '../gfx.js';
 import { T } from './textures.js';
+import { REAL, SHAPES } from './real.js';
+import * as ST from './street.js';
+import { WashStation, BAY } from '../wash.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const PX = 4;                                   // surface raster resolution, m per pixel
@@ -82,7 +85,7 @@ export function asphaltShading(mat) {
           vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx); float det = dot(dpx, r1);
           vec3 grad = sign(det) * (hx * r1 + hy * r2); normal = normalize(abs(det) * normal - 0.012 * (1.0 - aMark) * grad); }`);
   };
-  mat.customProgramCacheKey = () => 'asphalt1';
+  mat.defines = Object.assign(mat.defines || {}, { WX_ROAD: '' }); mat.customProgramCacheKey = () => 'asphalt1';
   return mat;
 }
 function asphaltTexture() {
@@ -97,8 +100,8 @@ function grainTexture() {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
 // split instances into 500 m tiles so frustum and shadow-camera culling skip what is out of view
-function tiled(group, geo, mat, items, fill, { shadow = true, receive = true, perGeo = null, lod = 0, lodList = null } = {}) {
-  const tiles = new Map(), TS = 1200;
+function tiled(group, geo, mat, items, fill, { shadow = true, receive = true, perGeo = null, lod = 0, lodList = null, ts = 1200 } = {}) {
+  const tiles = new Map(), TS = ts;
   items.forEach(it => { const k = Math.floor(it.x / TS) * 1000 + Math.floor(it.y / TS); (tiles.get(k) || tiles.set(k, []).get(k)).push(it); });
   const meshes = [];
   for (const list of tiles.values()) {
@@ -119,7 +122,7 @@ export class AstanaTrack {
     this.colliders = []; this.cgrid = new Map(); this.CELL = 40;
     this.mats = { night: [] }; this.t0 = performance.now();
     this.buildRiver(); this.buildRoads(); this.buildRaster(); this.buildGround(); this.buildRoadMeshes();
-    this.buildLandmarks(); this.buildPaving(); this.buildFountains(); this.buildEmbankments(); this.buildMalls(); this.buildBuildings(); this.buildTrees(); this.buildLamps(); this.buildParkedCars();
+    this.buildLandmarks(); this.buildPaving(); this.buildFountains(); this.buildEmbankments(); this.buildMalls(); this.buildWash(); this.buildReal(); this.buildBuildings(); this.buildStreet(); this.buildTrees(); this.buildLamps(); this.buildParkedCars();
     this.buildMinimapCanvas(); this.buildMarker();
     this.pts = this.roadPts; // used by generic code for respawn fallbacks
   }
@@ -177,7 +180,7 @@ export class AstanaTrack {
     this.occ = new Uint8Array(this.W * this.H);
   }
   clsAt(x, y) { const i = Math.floor((x - BOUNDS.x0) / PX), j = Math.floor((BOUNDS.y1 - y) / PX); if (i < 0 || j < 0 || i >= this.W || j >= this.H) return C.grass; return this.cls[j * this.W + i]; }
-  surfaceAt(x, y) { return MU[this.clsAt(x, y)] || 0.62; }
+  surfaceAt(x, y) { if (this.washSt && Math.hypot(x - this.washSt.x, y - this.washSt.y) < 12) return 0.95; return MU[this.clsAt(x, y)] || 0.62; }
   isWater(x, y) { return this.clsAt(x, y) === C.water; }
   // ---------------------------------------------------------------- ground, river, roads
   buildGround() {
@@ -372,6 +375,37 @@ export class AstanaTrack {
     const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(railPos, 3)); rg.setIndex(railIdx); rg.computeVertexNormals();
     const rm = new THREE.Mesh(rg, railM); rm.material = railM.clone(); rm.material.side = THREE.DoubleSide; this.group.add(rm);
   }
+  // real buildings at their real places: a plan that would touch a road or water is shifted by the smallest step that clears it
+  buildReal() {
+    this.realBoxes = []; this.realPlaced = []; const badAt = (x, y) => { const c = this.clsAt(x, y); return c === C.road || c === C.water; };
+    const clash = (x, y, r) => this.exclude.some(([p, rr]) => Math.hypot(p[0] - x, p[1] - y) < rr * 0.8 + r * 0.7);
+    const seat = (p, hx, hy, a, r) => { const c = Math.cos(a), s = Math.sin(a); for (let k = 0; k < 170; k++) { const d = 7 * Math.sqrt(k), t = k * 2.4, x = p[0] + Math.cos(t) * d, y = p[1] + Math.sin(t) * d; if (clash(x, y, r)) continue; let ok = true; for (let u = -1; u <= 1 && ok; u += 0.25) for (let v = -1; v <= 1 && ok; v += 0.25) if (badAt(x + u * hx * c - v * hy * s, y + u * hx * s + v * hy * c)) ok = false; if (ok) return [x, y]; } return null; };
+    for (const b of REAL) {
+      if (this.exclude.some(([p, rr]) => Math.hypot(p[0] - b.p[0], p[1] - b.p[1]) < rr * 0.7)) {   // the podium is already here as an exact OSM outline: only the towers rise out of it
+        const q0 = this.nearestRoad(b.p[0], b.p[1]), a0 = q0 ? q0.h : 0, c0 = Math.cos(a0), s0 = Math.sin(a0); for (const [dx, dy, w, d, h, gl, col] of b.parts) if (h > 40) this.realBoxes.push({ x: b.p[0] + dx * c0 - dy * s0, y: b.p[1] + dx * s0 + dy * c0, w, d, h, a: a0, glass: gl, fix: col }); this.realPlaced.push([b.name + ' (башни)', 0]); continue;
+      }
+      const q = this.nearestRoad(b.p[0], b.p[1]), a = q ? q.h : 0, hx = Math.max(...b.parts.map(k => Math.abs(k[0]) + k[2] / 2)), hy = Math.max(...b.parts.map(k => Math.abs(k[1]) + k[3] / 2)), at = seat(b.p, hx + 3, hy + 3, a, b.r * 0.6); if (!at) continue;
+      const c = Math.cos(a), s = Math.sin(a); for (const [dx, dy, w, d, h, gl, col] of b.parts) this.realBoxes.push({ x: at[0] + dx * c - dy * s, y: at[1] + dx * s + dy * c, w, d, h, a, glass: gl, fix: col });
+      this.exclude.push([at, b.r]); this.realPlaced.push([b.name, Math.round(Math.hypot(at[0] - b.p[0], at[1] - b.p[1]))]);
+    }
+    const sm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide }), gm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0.7, side: THREE.DoubleSide });
+    for (const d of SHAPES) {
+      const q = this.nearestRoad(d.p[0], d.p[1]), a = q ? q.h : 0, hx = d.a || d.r * 0.85, hy = d.b || d.r * 0.7, at = seat(d.p, hx, hy, a, d.r * 0.6); if (!at) continue; const g = ST.shape(d);
+      for (const [geo, m] of [[g.solid, sm], [g.glass, gm]]) if (geo) { const me = new THREE.Mesh(geo, m); me.position.set(at[0], 0, -at[1]); me.rotation.y = a; me.castShadow = me.receiveShadow = true; this.group.add(me); }
+      this.addCollider({ t: 'b', x: at[0], y: at[1], hx: d.a ? d.a * 0.9 : d.r * 0.66, hz: d.b ? d.b * 0.9 : d.r * 0.5, a }); this.exclude.push([at, d.r]); this.realPlaced.push([d.name, Math.round(Math.hypot(at[0] - d.p[0], at[1] - d.p[1]))]);
+    }
+  }
+  // self-service wash on the free plot nearest to the start, driving in straight off the street
+  buildWash() {
+    const s0 = this.startPose(0), W = BAY.w * BAY.n / 2 + 1; let best = null, bd = 1e9;
+    for (const q of this.roadPts) { const r = this.roads[q.ri], d = Math.hypot(q.x - s0.x, q.y - s0.y); if (d < 40 || d > bd || d > 900 || r.cls > 2) continue;
+      for (const sd of [-1, 1]) { const nx = -Math.sin(q.h) * sd, ny = Math.cos(q.h) * sd, tx = Math.cos(q.h), ty = Math.sin(q.h); let ok = true;
+        for (let a = 5; a <= 28 && ok; a += 3) for (let b = -W; b <= W && ok; b += 3) { const x = q.x + nx * (r.w / 2 + a) + tx * b, y = q.y + ny * (r.w / 2 + a) + ty * b, c = this.clsAt(x, y); if (c === C.road || c === C.water || (a > 9 && c !== C.grass && c !== C.walk)) ok = false; }
+        if (ok) for (const [p, rr] of this.exclude) if (Math.hypot(q.x + nx * 20 - p[0], q.y + ny * 20 - p[1]) < rr + 16) { ok = false; break; }
+        if (ok) { bd = d; best = { x: q.x + nx * (r.w / 2 + 15.5), y: q.y + ny * (r.w / 2 + 15.5), yaw: Math.atan2(ny, nx) }; break; } }
+    }
+    if (!best) return; this.washSt = new WashStation(best.x, best.y, best.yaw); this.group.add(this.washSt.group); this.exclude.push([[best.x, best.y], 17]); for (const c of this.washSt.colliders()) this.addCollider(c);
+  }
   // ---------------------------------------------------------------- generated city blocks
   bankSide(x, y) {
     // +1 on the left bank (the new centre: Ak Orda, Baiterek, Khan Shatyr), -1 on the right bank (the older city)
@@ -415,7 +449,7 @@ export class AstanaTrack {
             const nx = -Math.sin(p.h) * side, ny = Math.cos(p.h) * side; const cx = p.x + nx * (set + d / 2), cy = p.y + ny * (set + d / 2);
             if (!free(cx, cy, w, d, p.h)) continue;
             const z = this.heightAt(cx, cy); mark(cx, cy, w, d, p.h);
-            boxes.push({ x: cx, y: cy, w, d, h: z.h * (row ? 0.75 : 1), a: p.h, glass: z.glass });
+            boxes.push({ x: cx, y: cy, w, d, h: z.h * (row ? 0.75 : 1), a: p.h, glass: z.glass, front: row ? null : [Math.max(2, set - r.w / 2 - 6), -side] });
           }
           s += (r.cls === 0 ? 26 : 34) + rnd() * 30;
         }
@@ -432,16 +466,25 @@ export class AstanaTrack {
     // stepped tops on the taller towers
     const extra = [];
     for (const b of boxes) if (b.h > 70 && rnd() < 0.55) extra.push({ ...b, base: b.h, w: b.w * 0.7, d: b.d * 0.7, h: 8 + rnd() * 22, top: true });
-    const all = [...boxes, ...extra];
+    this.boxes = boxes; const all = [...boxes, ...extra, ...this.realBoxes];
     const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
     const mat = facadeMaterial(); this.facade = mat;
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color(), Y = new THREE.Vector3(0, 1, 0);
-    const glassCols = [0x6f8fa6, 0x6a8f99, 0x8ba0ad, 0xa89466, 0x5d7f99, 0x7e9c9a, 0x50667a], wallCols = [0xd9c9ab, 0xe3d5bb, 0xc9ae8c, 0xd8bf9e, 0xb9bfc4, 0xdcc48f, 0xc99f86, 0xe6e1d6, 0xb88f6e, 0xd0b48a];
-    all.forEach(b => { b.glassy = b.glass > 0.55; b.col = b.glassy ? glassCols[Math.floor(rnd() * glassCols.length)] : wallCols[Math.floor(rnd() * wallCols.length)]; b.st = [rnd() * 100, b.glass, b.glassy ? 3.6 + rnd() * 0.6 : 2.9 + rnd() * 0.3, b.glassy ? 1.5 + rnd() * 0.8 : 2.4 + rnd() * 1.2]; if (!b.top) this.addCollider({ t: 'b', x: b.x, y: b.y, hx: b.w / 2, hz: b.d / 2, a: b.a }); });
+    const glassCols = [0x6f8fa6, 0x6a8f99, 0x8ba0ad, 0xa08d66, 0x5d7f99, 0x7e9c9a, 0x50667a], wallCols = [0xd9d2c4, 0xe2ddd2, 0xc4ad92, 0xcfc3b0, 0xb9bfc4, 0xd6c49c, 0xb5806a, 0xe6e3dc, 0xa67c62, 0xc9bca6, 0xd5d8d8, 0x9c5f4b];
+    all.forEach(b => { b.glassy = b.glass > 0.55; b.col = b.fix ? b.fix : b.glassy ? glassCols[Math.floor(rnd() * glassCols.length)] : wallCols[Math.floor(rnd() * wallCols.length)]; b.st = [rnd() * 100, b.glass, b.glassy ? 3.6 + rnd() * 0.6 : 2.9 + rnd() * 0.3, b.glassy ? 1.5 + rnd() * 0.8 : 2.4 + rnd() * 1.2]; if (!b.top) this.addCollider({ t: 'b', x: b.x, y: b.y, hx: b.w / 2, hz: b.d / 2, a: b.a }); });
     this.lodB = [];
     tiled(this.group, geo, mat, all, (im, i, b) => { q.setFromAxisAngle(Y, b.a); m4.compose(new THREE.Vector3(b.x, b.top ? b.base : 0, -b.y), q, new THREE.Vector3(b.w, b.h, b.d)); im.setMatrixAt(i, m4); im.setColorAt(i, col.setHex(b.col)); },
       { lod: 1, lodList: this.lodB, perGeo: (g, list) => { const st = new Float32Array(list.length * 4); list.forEach((b, i) => st.set(b.st, i * 4)); g.setAttribute('aStyle', new THREE.InstancedBufferAttribute(st, 4)); } });
     this.buildingCount = all.length;
+    // paving round every house with a path to the pavement, entrances with canopies, plant rooms on the roofs
+    const pave = { p: [], u: [], i: [] }, quad = (cx, cy, a, hw, hd, y) => { const c = Math.cos(a), s = Math.sin(a), n = pave.p.length / 3; for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const x = cx + u * hw * c - v * hd * s, yy = cy + u * hw * s + v * hd * c; pave.p.push(x, y, -yy); pave.u.push(x / 3, yy / 3); } pave.i.push(n, n + 1, n + 2, n, n + 2, n + 3); }, porch = [], plant = [];
+    for (const b of [...boxes, ...this.realBoxes]) { quad(b.x, b.y, b.a, b.w / 2 + 3.2, b.d / 2 + 3.2, 0.014); const c = Math.cos(b.a), s = Math.sin(b.a), q = b.front; if (q) { const L = q[0]; quad(b.x + -s * q[1] * (b.d / 2 + L / 2), b.y + c * q[1] * (b.d / 2 + L / 2), b.a, 1.7, L / 2 + 1, 0.016); }
+      const sd = q ? q[1] : 1, n = Math.max(1, Math.round(b.w / 24)); for (let k = 0; k < n; k++) { const u = (k + 0.5) / n * b.w - b.w / 2; porch.push({ x: b.x + u * c - s * sd * (b.d / 2 + 0.9), y: b.y + u * s + c * sd * (b.d / 2 + 0.9), a: b.a + (sd > 0 ? 0 : Math.PI) }); }
+      if (b.h < 100) for (let k = 0; k < 1 + (b.w > 26 ? 1 : 0); k++) { const u = (rnd() - 0.5) * b.w * 0.6, v = (rnd() - 0.5) * b.d * 0.4; plant.push({ x: b.x + u * c - v * s, y: b.y + u * s + v * c, z: b.h, a: b.a, s: [2.5 + rnd() * 3, 1.8 + rnd() * 1.6, 2.2 + rnd() * 1.6] }); } }
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pave.p, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(pave.u, 2)); pg.setIndex(pave.i); pg.computeVertexNormals(); const pt = T.paving().clone(); pt.needsUpdate = true; pt.repeat.set(1, 1); const pmesh = new THREE.Mesh(pg, new THREE.MeshStandardMaterial({ map: pt, color: 0xbdbab2, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -1 })); pmesh.receiveShadow = true; this.group.add(pmesh);
+    this.lodD = []; const gm = new THREE.MeshStandardMaterial({ color: 0xb9bcbe, roughness: 0.6, metalness: 0.2 }), set2 = (im, i, t) => { q.setFromAxisAngle(Y, t.a); m4.compose(new THREE.Vector3(t.x, t.z || 0, -t.y), q, t.s ? new THREE.Vector3(...t.s) : new THREE.Vector3(1, 1, 1)); im.setMatrixAt(i, m4); };
+    const porchG = mergeGeometries([new THREE.BoxGeometry(3.4, 0.16, 2.0).translate(0, 2.7, 0.1), new THREE.BoxGeometry(0.09, 2.7, 0.09).translate(-1.55, 1.35, -0.8), new THREE.BoxGeometry(0.09, 2.7, 0.09).translate(1.55, 1.35, -0.8), new THREE.BoxGeometry(1.6, 2.2, 0.12).translate(0, 1.1, 0.86), new THREE.BoxGeometry(3.4, 0.15, 2.0).translate(0, 0.075, 0.1)]);
+    tiled(this.group, porchG, gm, porch, set2, { lod: 260, lodList: this.lodD }); tiled(this.group, new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), gm, plant, set2, { lod: 900, lodList: this.lodD });
   }
   buildTrees() {
     const spots = [];
@@ -453,28 +496,25 @@ export class AstanaTrack {
     for (const poly of PARKS) { const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]); const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); for (let k = 0; k < (x1 - x0) * (y1 - y0) / 700; k++) { const x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0); if (this.clsAt(x, y) === C.park) spots.push([x, y]); } }
     // keep every trunk and crown off the carriageway: the trunk cell must be walk / grass / park / plaza and no road or water within the crown radius
     const okCls = new Set([C.walk, C.grass, C.park, C.plaza]);
-    const clear = ([x, y]) => { if (!okCls.has(this.clsAt(x, y))) return false; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; for (const r of [1.6, 3.0]) { const c = this.clsAt(x + Math.cos(a) * r, y + Math.sin(a) * r); if (c === C.road || c === C.water) return false; } } return true; };
+    const ws = this.washSt, clear = ([x, y]) => { if (ws && Math.hypot(x - ws.x, y - ws.y) < 17) return false; if (!okCls.has(this.clsAt(x, y))) return false; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; for (const r of [1.6, 3.0]) { const c = this.clsAt(x + Math.cos(a) * r, y + Math.sin(a) * r); if (c === C.road || c === C.water) return false; } } return true; };
     const before = spots.length; for (let i = spots.length - 1; i >= 0; i--) if (!clear(spots[i])) spots.splice(i, 1); this.treesRejected = before - spots.length;
     const N = Math.min(spots.length, 9000), items = spots.slice(0, N).map(([x, y]) => ({ x, y, s: 0.8 + rnd() * 0.6, sy: 0.9 + rnd() * 0.4, a: rnd() * 6.28, h: 0.24 + rnd() * 0.06, sat: 0.38 + rnd() * 0.2, l: 0.24 + rnd() * 0.1 }));
-    const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }); crownMat.userData.time = { value: 0 };
+const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.88, envMapIntensity: 0.35 }); crownMat.userData.time = { value: 0 }; crownMat.defines = Object.assign(crownMat.defines || {}, { WX_TREE: '' });
     crownMat.onBeforeCompile = sh => { sh.uniforms.uTime = crownMat.userData.time; sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]); float sw = sin(uTime * 1.3 + ip.x * 0.11 + ip.z * 0.07) * 0.06 * max(position.y - 2.5, 0.0);
+      vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]); float sw = sin(uTime * 1.3 + ip.x * 0.11 + ip.z * 0.07) * 0.05 * max(position.y - 2.5, 0.0) + sin(uTime * 3.7 + position.x * 3.0 + ip.x) * 0.02 * max(position.y - 3.0, 0.0);
       transformed.x += sw; transformed.z += sw * 0.6;`); };
-    this.crownMat = crownMat;
+    this.crownMat = crownMat; const firMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, envMapIntensity: 0.25 });
     const m4 = new THREE.Matrix4(), col = new THREE.Color(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
     const set = (im, i, t) => { q.setFromAxisAngle(Y, t.a); m4.compose(new THREE.Vector3(t.x, 0, -t.y), q, new THREE.Vector3(t.s, t.s * t.sy, t.s)); im.setMatrixAt(i, m4); };
-    const trunkG = new THREE.CylinderGeometry(0.13, 0.2, 2.6, 6).translate(0, 1.3, 0).toNonIndexed(), crownG = new THREE.IcosahedronGeometry(1.9, 1).translate(0, 4.0, 0);
-    const paint = (g, c) => { const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(c, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); return g; };
-    const treeG = mergeGeometries([paint(trunkG, [1.6, 1.0, 0.8]), paint(crownG, [1, 1, 1])], false);
-    crownMat.vertexColors = true;
-    this.lod = [];
-    tiled(this.group, treeG, crownMat, items, (im, i, t) => { set(im, i, t); im.setColorAt(i, col.setHSL(t.h, t.sat, t.l)); }, { lod: 1100, lodList: this.lod });
+    items.forEach(t => { const k = Math.sin(t.x * 0.013) + Math.sin(t.y * 0.017) + rnd() * 0.9; t.kind = k > 1.35 ? 2 : k > 0.2 ? 1 : 0; });   // species come in stretches, like real street planting
+    this.lod = []; const kinds = [ST.treeGeometry(rnd, { h: 7.2, r: 1.9, ry: 2.3 }), ST.treeGeometry(rnd, { h: 8.6, r: 1.35, ry: 3.1, cards: 24, size: 2.0 }), ST.spruceGeometry()];
+    kinds.forEach((g, k) => tiled(this.group, g, k === 2 ? firMat : crownMat, items.filter(t => t.kind === k), (im, i, t) => { set(im, i, t); const v = 0.85 + t.l * 0.6; im.setColorAt(i, col.setRGB(v * (0.92 + t.sat * 0.25), v, v * 0.95)); }, { lod: 900, lodList: this.lod, ts: 450 }));
     items.forEach(t => this.addCollider({ t: 'c', x: t.x, y: t.y, r: 0.35 }));
     this.treeCount = N;
   }
   buildLamps() {
     const spots = [];
-    for (const r of this.roads) { if (r.ped || r.cls > 1) continue; for (let i = 5; i < r.pts.length; i += 10) for (const sd of (r.one ? [-1] : [-1, 1])) { const p = r.pts[i]; const o = sd * (r.w / 2 + 1.2); const lx = p.x - Math.sin(p.h) * o, ly = p.y + Math.cos(p.h) * o; if (Math.hypot(lx - LM.arch.p[0], ly - LM.arch.p[1]) < 30 || this.clsAt(lx, ly) === C.road) continue; spots.push([lx, ly, p.h + (sd > 0 ? -Math.PI / 2 : Math.PI / 2)]); } }
+    for (const r of this.roads) { if (r.ped || r.cls > 1) continue; for (let i = 5; i < r.pts.length; i += 10) for (const sd of (r.one ? [-1] : [-1, 1])) { const p = r.pts[i]; const o = sd * (r.w / 2 + 1.2); const lx = p.x - Math.sin(p.h) * o, ly = p.y + Math.cos(p.h) * o; if (Math.hypot(lx - LM.arch.p[0], ly - LM.arch.p[1]) < 30 || this.clsAt(lx, ly) === C.road || (this.washSt && Math.hypot(lx - this.washSt.x, ly - this.washSt.y) < 18)) continue; spots.push([lx, ly, p.h + (sd > 0 ? -Math.PI / 2 : Math.PI / 2)]); } }
     const N = spots.length, items = spots.map(([x, y, a]) => ({ x, y, a }));
     const poleM = new THREE.MeshStandardMaterial({ color: 0x7c858d, metalness: 0.6, roughness: 0.4 });
     this.lampMat = new THREE.MeshStandardMaterial({ color: 0xdddddd, emissive: 0xffd49a, emissiveIntensity: 0, roughness: 0.4 });
@@ -519,6 +559,31 @@ export class AstanaTrack {
     }
     this.addMerged(wallG, glass, { cast: true }); this.addMerged(roofG, stone, { cast: true });
   }
+  buildStreet() {
+    const kp = [], ki = [], zeb = { p: [], u: [], i: [] }, sig = [], stops = [], blocked = (x, y) => { const c = this.clsAt(x, y); return c === C.road || c === C.water; };
+    for (const r of this.roads) {
+      if (r.ped) continue;
+      for (const sd of [-1, 1]) { let prev = null; r.pts.forEach(p => {   // kerb stones along the free edges
+        const nx = -Math.sin(p.h) * sd, ny = Math.cos(p.h) * sd, e = r.w / 2 + 0.05, ox = p.x + nx * (e + 2.6), oy = p.y + ny * (e + 2.6); if (blocked(ox, oy) || this.patchNear(p.x, p.y, r.w * 0.62 + 5)) { prev = null; return; }
+        const n = kp.length / 3; for (const [o, y] of [[e, 0.03], [e + 0.02, 0.15], [e + 0.24, 0.15], [e + 0.26, 0.02]]) kp.push(p.x + nx * o, y, -(p.y + ny * o)); if (prev !== null) for (let k = 0; k < 3; k++) { const a = prev + k, b = n + k; if (sd > 0) ki.push(a, b, a + 1, b, b + 1, a + 1); else ki.push(a, a + 1, b, b, a + 1, b + 1); } prev = n; }); }
+      if (r.cls > 1) continue; let inside = false, since = 99;
+      r.pts.forEach((p, i) => { since++; const hit = this.patchNear(p.x, p.y, r.w * 0.6 + 6);
+        for (const dir of [1, -1]) { const enter = dir > 0 ? hit && !inside : !hit && inside; if (!enter || (r.one && dir < 0) || (dir > 0 && since < 6)) continue; const o = r.pts[Math.max(0, Math.min(r.pts.length - 1, i - (dir > 0 ? 2 : -1)))], h = o.h, sx = Math.cos(h), sy = Math.sin(h), nx = -sy, ny = sx;
+          const n = zeb.p.length / 3, W = r.w / 2 - 0.4; for (const [u, v] of [[-1.9, -W], [1.9, -W], [1.9, W], [-1.9, W]]) { zeb.p.push(o.x + sx * u + nx * v, 0.066, -(o.y + sy * u + ny * v)); zeb.u.push((v + W) / 1.1, u > 0 ? 1 : 0); } zeb.i.push(n, n + 1, n + 2, n, n + 2, n + 3);
+          const sd = -dir, e = r.w / 2 + 1.0, x = o.x + nx * sd * e - sx * dir * 2.6, y = o.y + ny * sd * e - sy * dir * 2.6; if (!blocked(x, y)) sig.push({ x, y, a: h + (dir > 0 ? 0 : Math.PI), g: Math.abs(Math.cos(h)) > 0.7 ? 0 : 1 }); since = 0; }
+        inside = hit; if (i % 95 === 60 && !hit && r.pts.length > 100) { const sd = -1, e = r.w / 2 + 3.0, x = p.x - Math.sin(p.h) * sd * e, y = p.y + Math.cos(p.h) * sd * e; if (!blocked(x, y) && !blocked(x + 3, y) && !blocked(x, y + 3)) stops.push({ x, y, a: p.h }); } });
+    }
+    const kg = new THREE.BufferGeometry(); kg.setAttribute('position', new THREE.Float32BufferAttribute(kp, 3)); kg.setIndex(ki); kg.computeVertexNormals(); const km = new THREE.Mesh(kg, new THREE.MeshStandardMaterial({ color: 0x9a9995, roughness: 0.95, envMapIntensity: 0.3, side: THREE.DoubleSide, flatShading: true })); km.receiveShadow = true; this.group.add(km); this.kerbs = km;
+    const zg = new THREE.BufferGeometry(); zg.setAttribute('position', new THREE.Float32BufferAttribute(zeb.p, 3)); zg.setAttribute('uv', new THREE.Float32BufferAttribute(zeb.u, 2)); zg.setIndex(zeb.i); zg.computeVertexNormals(); const zm = new THREE.Mesh(zg, new THREE.MeshStandardMaterial({ map: ST.stripeTexture(), transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 })); zm.receiveShadow = true; zm.renderOrder = 1; this.group.add(zm);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), set = (im, i, t) => { q.setFromAxisAngle(Y, t.a); m4.compose(new THREE.Vector3(t.x, 0, -t.y), q, one); im.setMatrixAt(i, m4); };
+    const steel = new THREE.MeshStandardMaterial({ color: 0x5b6268, metalness: 0.5, roughness: 0.45 }), pole = mergeGeometries([new THREE.CylinderGeometry(0.07, 0.09, 5.6, 8).translate(0, 2.8, 0).toNonIndexed(), new THREE.CylinderGeometry(0.05, 0.05, 3.4, 6).rotateX(Math.PI / 2).translate(0, 5.5, -1.7).toNonIndexed(), new THREE.BoxGeometry(0.24, 1.02, 0.34).translate(0, 5.3, -3.2).toNonIndexed(), new THREE.BoxGeometry(0.24, 1.02, 0.34).translate(0, 3.0, -0.22).toNonIndexed()]);   // arm reaches over the road; lamps face the oncoming driver
+    tiled(this.group, pole, steel, sig, set, { lod: 420, lodList: this.lodD }); this.sigM = [];
+    for (const g of [0, 1]) for (const [k, c, dy] of [['r', 0xff2a1c, 0.32], ['y', 0xffb01c, 0], ['g', 0x1fff6a, -0.32]]) { const m = new THREE.MeshStandardMaterial({ color: 0x15171a, emissive: c, emissiveIntensity: 0, roughness: 0.4 }); this.sigM.push([g, k, m]); tiled(this.group, mergeGeometries([new THREE.CircleGeometry(0.115, 14).rotateY(-Math.PI / 2).translate(-0.125, 5.3 + dy, -3.2), new THREE.CircleGeometry(0.115, 14).rotateY(-Math.PI / 2).translate(-0.125, 3.0 + dy, -0.22)]), m, sig.filter(t => t.g === g), set, { shadow: false, receive: false, lod: 420, lodList: this.lodD }); }
+    sig.forEach(t => this.addCollider({ t: 'c', x: t.x, y: t.y, r: 0.15 }));
+    const gls = new THREE.MeshStandardMaterial({ color: 0x9fb8c6, transparent: true, opacity: 0.32, roughness: 0.05, metalness: 0.2, side: THREE.DoubleSide }), sh = mergeGeometries([new THREE.BoxGeometry(5.2, 0.12, 1.9).translate(0, 2.55, 0.2), new THREE.BoxGeometry(0.09, 2.5, 0.09).translate(-2.45, 1.25, 1.0), new THREE.BoxGeometry(0.09, 2.5, 0.09).translate(2.45, 1.25, 1.0), new THREE.BoxGeometry(0.09, 2.5, 0.09).translate(-2.45, 1.25, -0.5), new THREE.BoxGeometry(0.09, 2.5, 0.09).translate(2.45, 1.25, -0.5), new THREE.BoxGeometry(3.4, 0.08, 0.42).translate(-0.3, 0.48, 0.7), new THREE.BoxGeometry(0.07, 0.45, 0.35).translate(-1.7, 0.22, 0.7), new THREE.BoxGeometry(0.07, 0.45, 0.35).translate(1.1, 0.22, 0.7), new THREE.CylinderGeometry(0.04, 0.04, 3.0, 6).translate(3.4, 1.5, -0.6), new THREE.BoxGeometry(0.06, 0.6, 0.6).translate(3.4, 2.9, -0.6)]);
+    tiled(this.group, sh, new THREE.MeshStandardMaterial({ color: 0x2f6fa8, roughness: 0.45, metalness: 0.3 }), stops, set, { lod: 420, lodList: this.lodD }); tiled(this.group, mergeGeometries([new THREE.PlaneGeometry(4.9, 2.1).translate(0, 1.4, 1.0), new THREE.PlaneGeometry(1.4, 2.1).rotateY(Math.PI / 2).translate(-2.45, 1.4, 0.25)]), gls, stops, set, { shadow: false, lod: 300, lodList: this.lodD });
+    stops.forEach(t => this.addCollider({ t: 'b', x: t.x - Math.sin(t.a) * -0.9, y: t.y + Math.cos(t.a) * -0.9, hx: 2.5, hz: 0.25, a: t.a })); this.streetStat = { signals: sig.length, stops: stops.length, crossings: zeb.i.length / 6 };
+  }
   buildParkedCars() {
     // parked cars along the kerb of two-way side streets
     const items = [];
@@ -532,9 +597,8 @@ export class AstanaTrack {
       }
       if (items.length > 1400) break;
     }
-    const body = new THREE.BoxGeometry(4.6, 0.75, 1.8).translate(0, 0.62, 0), cab = new THREE.BoxGeometry(2.5, 0.6, 1.6).translate(-0.2, 1.3, 0), wheelsG = new THREE.CylinderGeometry(0.33, 0.33, 1.85, 10).rotateX(Math.PI / 2);
-    const carG = mergeGeometries([body.toNonIndexed(), cab.toNonIndexed(), wheelsG.clone().translate(1.4, 0.33, 0).toNonIndexed(), wheelsG.clone().translate(-1.4, 0.33, 0).toNonIndexed()], false);
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.55, roughness: 0.35 });
+    const carG = ST.parkedCarGeometry();
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.45, roughness: 0.32 });
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), col = new THREE.Color();
     tiled(this.group, carG, mat, items, (im, i, t) => { q.setFromAxisAngle(Y, t.a); m4.compose(new THREE.Vector3(t.x, 0, -t.y), q, one); im.setMatrixAt(i, m4); im.setColorAt(i, col.setHex(t.c)); }, { lod: 700, lodList: this.lod });
     for (const t of items) this.addCollider({ t: 'b', x: t.x, y: t.y, hx: 2.3, hz: 0.9, a: t.a });
@@ -634,6 +698,8 @@ export class AstanaTrack {
     if (car && this.lodB) for (const l of this.lodB) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r + (this.viewDist || 7000);
     if (this.water) this.water.userData.time.value = t;
     if (this.crownMat) this.crownMat.userData.time.value = t;
+    if (car && this.lodD) { const k = this.lodK || 1; for (const l of this.lodD) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r * k; }
+    if (this.sigM) { const c = t % 44, st = [c < 18 ? 'g' : c < 21 ? 'y' : 'r', c < 22 ? 'r' : c < 40 ? 'g' : c < 43 ? 'y' : 'r']; for (const [g, k, m] of this.sigM) m.emissiveIntensity = st[g] === k ? (this.night ? 2.2 : 3.2) : 0; }
     if (this.marker.visible) this.marker.material.opacity = 0.16 + Math.sin(t * 3) * 0.06;
   }
   dispose() { this.scene.remove(this.group); this.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }

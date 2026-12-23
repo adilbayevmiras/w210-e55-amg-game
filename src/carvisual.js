@@ -3,9 +3,32 @@
 import * as THREE from 'three';
 import { G, SPECS } from './physics.js';
 import { META } from './carmeta.js';
+import { Dirt } from './dirt.js';
+import { Damage } from './damage.js';
+import { RIMS, fitment, rimGeometry, brakeGeometry, tyreGeometry, tyreMaterials, discTexture, flange } from './rims.js';
 
 const BEAM_ANGLE = 0.5; const Y_AXIS = new THREE.Vector3(0, 1, 0);
-let beamLow = null, beamHigh = null;
+let beamLow = null, beamHigh = null, wLow = null, wHigh = null, wFog = null;
+// W210 lamps: the pattern is computed from the light we want ON THE ROAD. For a lamp at height h a road point at distance d is hit at angle atan(h/d),
+// so the needed intensity towards it is E(d) * d^2 / h (the light falls off with 1/d here: road visible as far as in a real xenon beam, without a burnt-out patch at the bumper).
+const LAMP_H = 1.5, FOG_H = 0.9, FOG_ANGLE = 0.95;
+const roadE = {
+  low: (d, l) => { const reach = l > 0 ? 62 : 44, s = 3.2 + d * 0.30, c = d * 0.03; return Math.exp(-Math.pow(d / reach, 4)) * (0.55 + 0.45 * Math.exp(-(((d - 20) / 20) ** 2))) * Math.exp(-(((l - c) / s) ** 2)) * Math.min(1, d / 5); },
+  high: (d, l) => { const s = 3.6 + d * 0.2; return Math.exp(-Math.pow(d / 190, 2)) * Math.exp(-((l / s) ** 2)) * Math.min(1, d / 5); },
+  fog: (d, l) => { const s = 3 + d * 0.95; return Math.exp(-Math.pow(d / 19, 4)) * Math.exp(-((l / s) ** 4)) * Math.min(1, d / 2.5); },
+};
+function roadBeam(kind) {
+  const N = 512, A = kind === 'fog' ? FOG_ANGLE : BEAM_ANGLE, h = kind === 'fog' ? FOG_H : LAMP_H, tA = Math.tan(A), E = roadE[kind], F = new Float32Array(N * N); let peak = 0;
+  for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
+    const u = ((px + 0.5) / N * 2 - 1) * tA, v = (1 - (py + 0.5) / N * 2) * tA; let I = 0;
+    if (v < -0.002) { const d = h / -v, l = u * d; I = E(d, l) * d * Math.hypot(d, l, h) / h; }
+    if (kind === 'high') I = Math.max(I, 900 * Math.exp(-((u / 0.16) ** 2) - (((v + 0.004) / 0.035) ** 2)));
+    F[py * N + px] = I; peak = Math.max(peak, I);
+  }
+  const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), img = g.createImageData(N, N);
+  for (let i = 0; i < N * N; i++) { const x = F[i] / peak, q = Math.round(255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055)); img.data[i * 4] = q; img.data[i * 4 + 1] = q; img.data[i * 4 + 2] = q; img.data[i * 4 + 3] = 255; }
+  g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; return { tex: t, peak };
+}
 function beamTexture(high) {
   const N = 256, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'); const img = g.createImageData(N, N);
   for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
@@ -106,11 +129,13 @@ export class CarVisual {
       this.buildMirrorRepeaters(lampMat);
       this.buildPlates();
       this.buildGauges();
+      this.joinTrunk(); this.buildBumpers(); this.dmg = new Damage(this);
     }
     this.buildContactShadow();
     this.centreWheels();
     if (this.meta) this.fixTyres();
     this.assignMirrors();
+    if (isW) this.setRims('stock');
     if (this.kind === 'gt3') this.buildDashGT3();
     else if (DASH[this.kind]) this.buildDashPlane(DASH[this.kind]);
     if (this.parts.Steer) {
@@ -132,6 +157,10 @@ export class CarVisual {
       this.beam.position.set(bx, by, 0); this.beam.target.position.set(45, by, 0);
       this.beam.castShadow = true; this.beam.shadow.mapSize.set(512, 512); this.beam.shadow.camera.near = 0.3; this.beam.shadow.camera.far = 300; this.beam.shadow.bias = -0.002;
       this.beam.map = beamLow; this.root.add(this.beam, this.beam.target);
+      if (isW) {
+        wLow = wLow || roadBeam('low'); wHigh = wHigh || roadBeam('high'); wFog = wFog || roadBeam('fog');
+        this.beam.decay = 1; this.beam.penumbra = 0.25; this.beam.position.set(2.32, LAMP_H, 0); this.beam.target.position.set(45, LAMP_H, 0); this.beam.map = wLow.tex;
+      }
       // light shafts in the air in front of the headlamps (additive, view-angle faded)
       const coneMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
         uniforms: { uI: { value: 0 } },
@@ -140,9 +169,10 @@ export class CarVisual {
       this.coneMat = coneMat;
       for (const c of this.lampCenters.low) { const cg = new THREE.ConeGeometry(4.2, 26, 24, 1, true); cg.translate(0, -13, 0); const cm = new THREE.Mesh(cg, coneMat); cm.position.set(c.x + 0.05, c.y, c.z); cm.rotation.z = Math.PI / 2 - 0.035; cm.renderOrder = 2; cm.frustumCulled = false; this.root.add(cm); }
       // front fog lamps light the road close ahead
-      if (isW) this.fogLight = new THREE.SpotLight(0xfff0d0, 0, 40, 0.9, 0.6, 2);
-      if (this.fogLight) this.fogLight.position.set(2.3, 0.32, 0); if (this.fogLight) { this.fogLight.target.position.set(14, 0, 0); this.root.add(this.fogLight, this.fogLight.target); }
+      if (isW) this.fogLight = new THREE.SpotLight(0xffe9b8, 0, 45, FOG_ANGLE, 0.15, 1);
+      if (this.fogLight) this.fogLight.position.set(2.36, FOG_H, 0); if (this.fogLight) { this.fogLight.map = wFog.tex; this.fogLight.target.position.set(14, FOG_H, 0); this.root.add(this.fogLight, this.fogLight.target); }
     }
+    this.dirt = new Dirt(this);
     this.revLight = new THREE.PointLight(0xffffff, 0, 7, 2); this.revLight.position.set(this.meta ? this.meta.box[0] - 0.15 : this.kind === 'gt3' ? -2.45 : -2.6, 0.75, 0); this.root.add(this.revLight);
     Object.assign(this, { pitch: 0, roll: 0, dp: 0, dr: 0, doorA: 0, trunkA: 0, doors: false, trunk: false, skidLast: [null, null, null, null] });
   }
@@ -331,35 +361,51 @@ export class CarVisual {
   buildGauges() {
     const body = this.parts.Body || this.root; body.updateMatrixWorld(true);
     const inv = new THREE.Matrix4().copy(body.matrixWorld).invert(), nrm = new THREE.Vector3(-0.972, 0.24, 0.03).normalize();
-    const dial = (max, step, minor, label, red, fmt) => {
-      const N = 512, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), R = N / 2;
-      g.fillStyle = '#07090c'; g.beginPath(); g.arc(R, R, R, 0, 7); g.fill();
-      g.strokeStyle = '#3a3f46'; g.lineWidth = 10; g.beginPath(); g.arc(R, R, R - 6, 0, 7); g.stroke();
-      const ang = v => (225 - 270 * v / max) * Math.PI / 180;
-      if (red) { g.strokeStyle = '#d81e1e'; g.lineWidth = 22; g.beginPath(); g.arc(R, R, R - 40, -ang(red), -ang(max)); g.stroke(); }
-      for (let v = 0; v <= max + 1e-6; v += minor) {
-        const a = ang(v), major = Math.abs(v / step - Math.round(v / step)) < 1e-6, r1 = R - 26, r0 = major ? R - 66 : R - 46;
-        g.strokeStyle = '#f2f4f6'; g.lineWidth = major ? 7 : 3; g.beginPath(); g.moveTo(R + Math.cos(a) * r0, R - Math.sin(a) * r0); g.lineTo(R + Math.cos(a) * r1, R - Math.sin(a) * r1); g.stroke();
-        if (major) { g.fillStyle = '#f2f4f6'; g.font = `bold ${max > 100 ? 32 : 46}px Arial`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(fmt(v), R + Math.cos(a) * (R - 104), R - Math.sin(a) * (R - 104)); }
-      }
-      g.fillStyle = '#9aa3ad'; g.font = 'bold 34px Arial'; g.textAlign = 'center'; g.fillText(label, R, R + 120);
-      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+    // faces drawn after photos of the facelift W210 cluster: slate-grey dials, long white ticks on the rim, thin numerals inside, amber needles, red display
+    const FONT = 'Futura, "Century Gothic", "Avant Garde", Jost, "Trebuchet MS", Arial, sans-serif', N = 768, R = N / 2;
+    const dial = draw => {
+      const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d');
+      const bg = g.createRadialGradient(R, R * 0.8, R * 0.1, R, R, R); bg.addColorStop(0, '#2c3138'); bg.addColorStop(0.85, '#22262c'); bg.addColorStop(1, '#1b1e23'); g.fillStyle = bg; g.beginPath(); g.arc(R, R, R, 0, 7); g.fill();
+      g.strokeStyle = '#0a0b0d'; g.lineWidth = 9; g.beginPath(); g.arc(R, R, R - 4, 0, 7); g.stroke(); g.strokeStyle = 'rgba(190,200,210,0.28)'; g.lineWidth = 2.5; g.beginPath(); g.arc(R, R, R - 10, 0, 7); g.stroke();
+      const pt = (x, a, r) => [x[0] + Math.cos(a) * r, x[1] - Math.sin(a) * r];
+      const scale = ({ o = [R, R], a0, a1, max, step, minor, r1, L, l, W, num, f, fmt, off = 0 }) => { const A = v => (a0 + (a1 - a0) * v / max) * Math.PI / 180;
+        for (let v = 0; v <= max + 1e-6; v += minor) { const mj = Math.abs(v / step - Math.round(v / step)) < 1e-6, a = A(v); g.strokeStyle = '#eef1f3'; g.lineWidth = mj ? W : W * 0.5; const p = pt(o, a, r1), q = pt(o, a, r1 - (mj ? L : l)); g.beginPath(); g.moveTo(...p); g.lineTo(...q); g.stroke(); const t = mj && fmt(v); if (t) { g.fillStyle = '#e9ecee'; g.font = `500 ${f}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, ...pt(o, a, num)); } } return A; };
+      draw(g, scale, pt); const base = document.createElement('canvas'); base.width = base.height = N; base.getContext('2d').drawImage(c, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; return { t, g, base };
     };
-    const mk = (centre, r, tex) => {
-      const faceMat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.6 });
-      const pos = new THREE.Vector3(...centre).addScaledVector(nrm, 0.0025), grp = new THREE.Group();
-      grp.position.copy(pos); grp.lookAt(pos.clone().add(nrm)); grp.applyMatrix4(inv); body.add(grp);
-      const face = new THREE.Mesh(new THREE.CircleGeometry(r, 48), faceMat); grp.add(face);
-      const needleMat = new THREE.MeshStandardMaterial({ color: 0xff3a14, emissive: 0xff3a14, emissiveIntensity: 0.6, roughness: 0.4 });
-      const pivot = new THREE.Group(); pivot.position.z = 0.0015; grp.add(pivot);
-      const nd = new THREE.Mesh(new THREE.PlaneGeometry(r * 0.07, r * 0.95).translate(0, r * 0.95 / 2 - r * 0.15, 0), needleMat); pivot.add(nd);
-      const cap = new THREE.Mesh(new THREE.CircleGeometry(r * 0.12, 20), new THREE.MeshStandardMaterial({ color: 0x15181c, metalness: 0.6, roughness: 0.3 })); cap.position.z = 0.0025; grp.add(cap);
+    const arcBand = (g, a, da, r0, r1, col) => { g.fillStyle = col; g.beginPath(); g.arc(R, R, r1, -a - da, -a + da); g.arc(R, R, r0, -a + da, -a - da, true); g.closePath(); g.fill(); };
+    const mk = (centre, r, tex, off = [0, 0], nk = 1) => {
+      const faceMat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.75, envMapIntensity: 0.4 });
+      const pos = new THREE.Vector3(...centre).addScaledVector(nrm, 0.0042), grp = new THREE.Group();
+      grp.position.copy(pos); grp.lookAt(pos.clone().add(nrm)); grp.applyMatrix4(inv); body.add(grp); grp.add(new THREE.Mesh(new THREE.CircleGeometry(r, 72), faceMat));
+      const needleMat = new THREE.MeshStandardMaterial({ color: 0xff9a12, emissive: 0xff8a08, emissiveIntensity: 0.6, roughness: 0.45 }), hubMat = new THREE.MeshStandardMaterial({ color: 0x0c0d0f, roughness: 0.45 });
+      const needle = o => { const pv = new THREE.Group(); pv.position.set(o[0], o[1], 0.0022); grp.add(pv); const L = r * 0.80 * nk, w = r * 0.034, sh = new THREE.Shape(); sh.moveTo(-w, 0); sh.lineTo(-w * 0.45, L); sh.lineTo(w * 0.45, L); sh.lineTo(w, 0); pv.add(new THREE.Mesh(new THREE.ShapeGeometry(sh), needleMat)); const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.115 * (nk < 1 ? 0.95 : 1), r * 0.135 * (nk < 1 ? 0.95 : 1), 0.0035, 32).rotateX(Math.PI / 2), hubMat); hub.position.set(o[0], o[1], 0.0030); grp.add(hub); return pv; };
+      const pivot = needle(off); this._mkExtra = nk < 1 ? needle([-off[0], off[1]]) : null;
       this.gaugeMats.push(faceMat, needleMat); return pivot;
     };
     this.gaugeMats = [];
-    this.speedNeedle = mk([0.724, 0.891, -0.376], 0.05, dial(260, 20, 10, 'km/h', 0, v => v ? String(v) : ''));
-    this.revNeedle = mk([0.722, 0.881, -0.262], 0.037, dial(7, 1, 0.5, '1/min x1000', 6.2, v => String(v)));
-    this.gaugeV = 0; this.gaugeR = 0;
+    // faces sit exactly in the model's own dial rings (centres and radii measured on the mesh), needles are live
+    const spd = dial((g, scale) => {
+      const A = scale({ a0: 204, a1: -24, max: 260, step: 20, minor: 10, r1: R - 20, L: 52, l: 40, W: 8, num: R - 112, f: 46, fmt: v => v ? String(v) : '0' });
+      for (const v of [30, 50]) for (let k = 0; k < 3; k++) for (let q = 0; q < 4; q++) if ((k + q) % 2 === 0) arcBand(g, A(v) + (q - 1.5) * 0.026, 0.013, R - 60 + k * 13, R - 47 + k * 13, '#e8862a');   // chequered marks at 30 and 50 km/h
+      g.fillStyle = '#d9dde0'; g.font = `500 27px ${FONT}`; g.textAlign = 'center'; g.fillText('km/h', R, R - 104);
+    });
+    const rev = dial((g, scale) => {
+      const A = scale({ a0: 210, a1: -30, max: 70, step: 10, minor: 5, r1: R - 22, L: 60, l: 44, W: 12, num: R - 128, f: 66, fmt: v => v ? String(v) : '' }); arcBand(g, A(66), 0.24, R - 74, R - 26, '#c3202b'); scale({ a0: 210, a1: -30, max: 70, step: 10, minor: 5, r1: R - 22, L: 60, l: 44, W: 12, num: R - 128, f: 66, fmt: () => '' });
+      g.fillStyle = '#d9dde0'; g.font = `500 34px ${FONT}`; g.textAlign = 'center'; g.fillText('x100', R, R - 128); g.fillText('1/min', R, R - 92);
+    });
+    const aux = dial((g, scale) => {   // left: coolant temperature and fuel, each with its own small scale
+      const o1 = [R - 92, R + 20], o2 = [R + 92, R + 20]; scale({ o: o1, a0: 214, a1: 116, max: 3, step: 1, minor: 0.5, r1: 236, L: 42, l: 28, W: 11, num: 160, f: 50, fmt: v => ['40', '80', '120', ''][v] || '' }); scale({ o: o2, a0: -34, a1: 64, max: 2, step: 1, minor: 0.5, r1: 236, L: 42, l: 28, W: 11, num: 160, f: 50, fmt: v => ['0', '1/2', '1/1'][v] });
+      g.strokeStyle = g.fillStyle = '#e9ecee'; g.lineWidth = 6; g.strokeRect(R + 58, 116, 30, 44); g.fillRect(R + 52, 160, 42, 6); g.beginPath(); g.moveTo(R + 88, 128); g.lineTo(R + 104, 138); g.lineTo(R + 104, 158); g.stroke();
+      g.beginPath(); g.moveTo(R - 74, 108); g.lineTo(R - 74, 146); g.stroke(); g.beginPath(); g.arc(R - 74, 150, 9, 0, 7); g.fill(); for (const y of [114, 128]) { g.beginPath(); g.moveTo(R - 74, y); g.lineTo(R - 60, y); g.stroke(); } g.beginPath(); g.moveTo(R - 104, 166); g.quadraticCurveTo(R - 88, 156, R - 74, 166); g.quadraticCurveTo(R - 58, 176, R - 44, 166); g.stroke();
+    });
+    this.dialS = spd; this.dialR = rev; this.dialA = aux; this.speedNeedle = mk([0.7237, 0.8890, -0.3782], 0.0582, spd.t); this.revNeedle = mk([0.7252, 0.8806, -0.2648], 0.0404, rev.t);
+    this.fuelNeedle = mk([0.7182, 0.8806, -0.4916], 0.0404, aux.t, [0.0404 * 92 / R, -0.0404 * 20 / R], 0.62); this.tempNeedle = this._mkExtra;
+    this.gaugeV = 0; this.gaugeR = 0; this.clKey = ''; this.clArrows = {}; this.clCtx = true;
+    for (const [k, d, p] of [['L', -1, [0.7320, 0.9308, -0.4464]], ['R', 1, [0.7358, 0.9291, -0.3084]]]) {   // green indicator arrows over the model's printed ones
+      const sh = new THREE.Shape(); sh.moveTo(d * 0.0085, 0); sh.lineTo(0, 0.0078); sh.lineTo(0, 0.0034); sh.lineTo(-d * 0.0072, 0.0034); sh.lineTo(-d * 0.0072, -0.0034); sh.lineTo(0, -0.0034); sh.lineTo(0, -0.0078);
+      const am = new THREE.MeshBasicMaterial({ color: 0x0d2413, toneMapped: false, side: THREE.DoubleSide }), aw = new THREE.Mesh(new THREE.ShapeGeometry(sh), am), ap = new THREE.Vector3(...p).addScaledVector(nrm, 0.002);
+      aw.position.copy(ap); aw.lookAt(ap.clone().add(nrm)); aw.applyMatrix4(inv); body.add(aw); this.clArrows[k] = am;
+    }
   }
   // GT3 steering-column display (the real car has a race dash here): live gear, speed, rpm and shift lights
   buildDashGT3() {
@@ -507,6 +553,106 @@ export class CarVisual {
       (this.plates = this.plates || []).push(pl);
     }
   }
+  // choose the wheels: the model's own rim or one of the drawn ones, shifted by its real offset; brakes are added because open spokes show them
+  setRims(id) {
+    const R = RIMS.find(r => r.id === id) || RIMS[0]; this.rimId = R.id; if (this.kind !== 'w210') return;
+    if (!this.rimMats) {
+      const P = (c, m, r, o = {}) => new THREE.MeshPhysicalMaterial({ color: c, metalness: m, roughness: r, envMapIntensity: 1.1, side: THREE.DoubleSide, vertexColors: true, ...o });
+      this.rimMats = { apollon: P(0xb4b9be, 0.78, 0.30, { clearcoat: 0.6, clearcoatRoughness: 0.12 }), cromo: P(0x7d8389, 0.8, 0.34, { clearcoat: 0.6, clearcoatRoughness: 0.12 }), base: P(0x9da2a7, 0.65, 0.42, { clearcoat: 0.5, clearcoatRoughness: 0.18 }), cromo5: P(0x222427, 0.6, 0.42, { clearcoat: 0.5, clearcoatRoughness: 0.2 }), lip: P(0xd6dade, 1, 0.09, { envMapIntensity: 1.35 }), dark: P(0x34373b, 0.6, 0.5, { envMapIntensity: 0.5 }), cal: P(0x85898d, 0.45, 0.42, { clearcoat: 0.4 }), edge: P(0x5d6064, 0.7, 0.55, { envMapIntensity: 0.6 }), disc: new THREE.MeshStandardMaterial({ map: discTexture(), metalness: 0.75, roughness: 0.42, envMapIntensity: 0.7 }) };
+    }
+    const m = this.rimMats;
+    for (const k of ['FL', 'FR', 'RL', 'RR']) {
+      const spn = this.parts[`Wheel_${k}_spin`], st = this.parts[`Wheel_${k}_steer`], ax = k[0] === 'F' ? 0 : 1, out = k[1] === 'L' ? -1 : 1; if (!spn || !st) continue;
+      const u = spn.userData, side = g => { if (out < 0) g.rotation.y = Math.PI; return g; };
+      if (!u.stock) {
+        for (const c of st.children.filter(c => /^Mesheswheelwheel001/.test(c.name))) spn.attach(c);   // the model left the wheel bolts on the hub carrier: they stood still while the wheel turned
+        u.stock = spn.children.slice(); u.z0 = spn.position.z; u.cap = spn.children.find(c => /^Mesheswheel001/.test(c.name));
+        // the model paints a flat brake disc into its tyre mesh: cut everything inside the rim out of it, real brakes follow below
+        for (const c of u.stock) if (/^Mesheswheel004/.test(c.name)) { const g = c.geometry.toNonIndexed(), p = g.attributes.position, keep = []; for (let i = 0; i < p.count; i += 3) { let r = 9; for (let j = 0; j < 3; j++) r = Math.min(r, Math.hypot(p.getX(i + j), p.getY(i + j))); if (r > 0.2) keep.push(i, i + 1, i + 2); } g.setIndex(keep); c.geometry = g; }
+        const B = brakeGeometry(ax), fix = side(new THREE.Group()), turn = side(new THREE.Group());
+        for (const [g, mat, to] of [[B.front, m.disc, turn], [B.edge, m.edge, turn], [B.cal, m.cal, fix]]) { const q = new THREE.Mesh(g, mat); q.receiveShadow = true; to.add(q); }
+        fix.position.copy(spn.position); fix.children[0].rotation.z = (ax ? 1 : 0) !== (out < 0 ? 1 : 0) ? Math.PI : 0;   // front calliper behind the axle, rear one ahead of it
+        fix.children[0].rotation.z += Math.PI; spn.add(turn); st.add(fix); u.turn = turn; u.fix = fix; u.small = false; u.rim = null;
+      }
+      const f = fitment(R.id, ax);
+      spn.position.z = u.z0 - out * f.inward / 1000; u.turn.position.z = out * f.inward / 1000;   // larger offset = wheel sits further in; the brakes stay on the hub
+      if (u.small !== !!R.smallBrakes) { u.small = !!R.smallBrakes; const B = brakeGeometry(ax, u.small); u.turn.children[0].geometry = B.front; u.turn.children[1].geometry = B.edge; u.fix.children[0].geometry = B.cal; }
+      for (const s of u.stock) s.visible = R.id === 'stock' && !/^Mesheswheel00[45]/.test(s.name);
+      if (R.id === 'stock') { const tk = R.tyre[ax].join('/'); this.tyreMats = this.tyreMats || {}; const q = new THREE.Mesh(tyreGeometry(R.tyre[ax][0] / 2000 + 0.002, 0.270), this.tyreMats[tk] = this.tyreMats[tk] || tyreMaterials(R.tyre[ax])); q.castShadow = q.receiveShadow = true; if (u.rim) spn.remove(u.rim); u.rim = side(new THREE.Group()); u.rim.add(q); spn.add(u.rim); }
+      if (R.id !== 'stock') {
+        if (u.rim) spn.remove(u.rim);
+        const g = rimGeometry(R.id, f.half), rim = side(new THREE.Group()), tk = R.tyre[ax].join('/'); this.tyreMats = this.tyreMats || {};
+        for (const [geo, mat] of [[g.face, m[R.id]], [g.lip, R.id.startsWith('cromo') ? m.lip : m[R.id]], [g.dark, m.dark], [tyreGeometry(R.tyre[ax][0] / 2000, flange(R.id)), this.tyreMats[tk] = this.tyreMats[tk] || tyreMaterials(R.tyre[ax], R.inch)]]) { const q = new THREE.Mesh(geo, mat); q.castShadow = q.receiveShadow = true; rim.add(q); }
+        if (u.cap) { const box = new THREE.Box3().setFromBufferAttribute(u.cap.geometry.attributes.position), cap = u.cap.clone(); cap.visible = true; cap.scale.setScalar(0.88); const zc = out < 0 ? box.min.z : box.max.z; cap.position.z += out * (g.capZ + 0.003) - zc * 0.88; spn.add(cap); if (u.capC) spn.remove(u.capC); u.capC = cap; }   // the model's own centre cap moves over
+        spn.add(rim); u.rim = rim;
+      } else if (u.capC) { spn.remove(u.capC); u.capC = null; }
+    }
+    this.dirt?.patch();
+  }
+  // bumpers are separate parts of the model: collect each with its grilles, lamps and plate, and show the crash beam and crush cans when it is off
+  buildBumpers() {
+    const body = this.parts.Body, inv = new THREE.Matrix4().copy(this.root.matrixWorld).invert(); this.bumpers = {};
+    const alu = new THREE.MeshStandardMaterial({ color: 0x9a9fa4, metalness: 0.85, roughness: 0.42 }), blk = new THREE.MeshStandardMaterial({ color: 0x131416, roughness: 0.85 }), foam = new THREE.MeshStandardMaterial({ color: 0x2b2d30, roughness: 1 });
+    for (const [k, re, plate, x, dir] of [['F', /^(Paint11_|8_Meshestaillights|Meshesbumperf0|5_Meshesdoorr|L2_|L3_)/, 1, 2.13, 1], ['R', /^Paint10_/, null, -2.16, -1]]) {
+      const g = new THREE.Group(), inner = new THREE.Group(), list = []; body.add(g); body.traverse(o => { if (o.isMesh && re.test(o.name)) list.push(o); }); if (plate !== null && this.plates && this.plates[plate]) list.push(this.plates[plate]);
+      for (const o of list) g.attach(o);
+      const add = (geo, m, px, py, pz, ry = 0) => { const q = new THREE.Mesh(geo, m); q.position.set(px, py, pz); q.rotation.y = ry; q.castShadow = q.receiveShadow = true; inner.add(q); };
+      add(new THREE.BoxGeometry(0.05, 0.11, 0.86), alu, x, 0.46, 0); for (const s of [-1, 1]) { add(new THREE.BoxGeometry(0.05, 0.11, 0.36), alu, x - dir * 0.045, 0.46, s * 0.60, dir * s * 0.26); add(new THREE.BoxGeometry(0.16, 0.09, 0.09), alu, x - dir * 0.10, 0.46, s * 0.46); }
+      add(new THREE.BoxGeometry(0.05, 0.07, 1.1), foam, x + dir * 0.045, 0.46, 0);
+      if (dir > 0) { add(new THREE.BoxGeometry(0.04, 0.34, 1.02), blk, 1.98, 0.42, 0); for (let i = 0; i < 9; i++) add(new THREE.BoxGeometry(0.006, 0.006, 0.98), alu, 2.004, 0.28 + i * 0.036, 0); for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.045, 0.05, 0.05, 20), blk, 2.10, 0.36, s * 0.30); }
+      else { add(new THREE.BoxGeometry(0.42, 0.20, 0.62), blk, -1.98, 0.36, 0.30); add(new THREE.CylinderGeometry(0.10, 0.10, 0.62, 24).rotateX(Math.PI / 2), alu, -1.98, 0.31, -0.36); }
+      const hold = new THREE.Group(); hold.applyMatrix4(new THREE.Matrix4().copy(body.matrixWorld).invert().multiply(this.root.matrixWorld)); hold.add(inner); body.add(hold); inner.visible = false; this.bumpers[k] = { g, inner, on: true, parent: body };
+    }
+  }
+  setBumper(k, on, fling = null) {
+    const b = this.bumpers && this.bumpers[k]; if (!b || b.on === on) return; b.on = on; b.inner.visible = !on;
+    if (on) { b.parent.add(b.g); b.g.position.set(0, 0, 0); b.g.rotation.set(0, 0, 0); b.g.visible = true; b.fly = null; }
+    else if (fling) { this.root.parent.attach(b.g); b.fly = { v: new THREE.Vector3(fling.x, 2.2 + Math.random(), fling.z), w: new THREE.Vector3(Math.random() - 0.5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2), t: 0, c: new THREE.Box3().setFromObject(b.g).getCenter(new THREE.Vector3()) }; }
+    else b.g.visible = false;
+  }
+  updateDebris(dt) {
+    if (this.bumpers) for (const b of Object.values(this.bumpers)) { const f = b.fly; if (!f) continue; f.t += dt; if (f.t > 25) { b.g.visible = false; b.fly = null; continue; }
+      if (f.c.y > 0.16 || f.v.y > 0) { f.v.y -= 9.81 * dt; } else { f.v.y = Math.abs(f.v.y) > 1 ? -f.v.y * 0.25 : 0; f.v.x *= Math.exp(-3 * dt); f.v.z *= Math.exp(-3 * dt); f.w.multiplyScalar(Math.exp(-4 * dt)); }
+      const d = f.v.clone().multiplyScalar(dt), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(f.w.x * dt, f.w.y * dt, f.w.z * dt)); f.c.add(d); b.g.position.add(d).sub(f.c).applyQuaternion(q).add(f.c); b.g.quaternion.premultiply(q); }
+  }
+  // The model keeps the painted boot lid, its chrome strip, inner lamps and plate on the body while only the inner frame sits on the hinge:
+  // hang all of them on the hinge so one lid opens, and line the boot behind it.
+  joinTrunk() {
+    const T = this.parts.Trunk, body = this.parts.Body; if (!T) return;
+    this.root.updateMatrixWorld(true); this.lidParts = 0;
+    const lid = []; body.traverse(o => { if (o.isMesh && /^(Paint12_|7_Meshesdoorrfok|B1_B1Mtl|L4_L4Mtl)/.test(o.name)) lid.push(o); });
+    if (this.plates && this.plates[0]) lid.push(this.plates[0]);
+    for (const o of lid) { T.attach(o); this.lidParts++; }
+    const carpet = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 1, envMapIntensity: 0.3, side: THREE.DoubleSide }), trim = new THREE.MeshStandardMaterial({ color: 0x111214, roughness: 0.7 }), box = new THREE.Group();
+    const panel = (w, h, x, y, z, rx, ry, m = carpet) => { const q = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m); q.position.set(x, y, z); q.rotation.set(rx, ry, 0); q.receiveShadow = true; box.add(q); };
+    panel(0.80, 1.06, -2.06, 0.045, 0, -Math.PI / 2, 0);                                      // floor
+    panel(1.06, 0.50, -1.68, 0.19, 0, 0, -Math.PI / 2);                                       // seat back
+    panel(1.06, 0.16, -2.455, 0.02, 0, 0, Math.PI / 2);                                       // rear panel below the loading lip
+    for (const s of [-1, 1]) panel(0.80, 0.50, -2.06, 0.19, s * 0.53, 0, s > 0 ? Math.PI : 0); // sides
+    const solid = (w, h, d, x, y, z, m) => { const q = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); q.position.set(x, y, z); box.add(q); };
+    solid(0.05, 0.02, 1.08, -2.47, 0.105, 0, trim);                                            // sill trim
+    solid(0.24, 0.12, 0.34, -1.84, 0.11, 0.32, new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.8 }));       // first-aid case
+    solid(0.02, 0.05, 0.05, -1.965, 0.115, 0.32, new THREE.MeshStandardMaterial({ color: 0xd8dde0, roughness: 0.6 }));
+    solid(0.10, 0.07, 0.42, -1.82, 0.085, -0.26, new THREE.MeshStandardMaterial({ color: 0xa11414, roughness: 0.55 }));     // warning triangle
+    body.add(box); this.bootBox = box; box.visible = false;
+    this.bootLamp = new THREE.PointLight(0xffe2b4, 0, 1.6, 1.8); this.bootLamp.position.set(-1.80, 0.42, 0); body.add(this.bootLamp);
+  }
+  // live instrument cluster of the W210: green indicator arrows, high-beam / fog / lights / ESP / ABS / brake lamps, fuel and coolant, digital odometer and selector position
+  drawCluster(car, st) {
+    this.clArrows.L.color.setHex(this.blinkOn && this.indLOn ? 0x23ff55 : 0x0d2413); this.clArrows.R.color.setHex(this.blinkOn && this.indROn ? 0x23ff55 : 0x0d2413);
+    const lamp = (g, x, y, ic, col, on, k = 1) => { g.fillStyle = g.strokeStyle = on ? col : '#1a1e22'; g.lineWidth = 5 * k;
+      if (ic === 'hi' || ic === 'lo' || ic === 'fog') { g.beginPath(); g.arc(x + 4 * k, y, 15 * k, -Math.PI / 2, Math.PI / 2); g.closePath(); g.fill(); for (let q = -1; q < 2; q++) { g.beginPath(); g.moveTo(x - 5 * k, y + q * 10 * k); g.lineTo(x - 27 * k, y + q * 10 * k + (ic === 'hi' ? 0 : 7 * k)); g.stroke(); } if (ic === 'fog') { g.beginPath(); g.moveTo(x - 17 * k, y - 16 * k); g.quadraticCurveTo(x - 9 * k, y, x - 18 * k, y + 21 * k); g.stroke(); } }
+      else { g.font = `bold ${26 * k}px Arial`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ic, x, y); } };
+    const F = '"DIN Alternate", "Bahnschrift", "Arial Narrow", Arial, sans-serif', box = (g, x, y, w, h, c0, c1) => { const q = g.createLinearGradient(0, y - h / 2, 0, y + h / 2); q.addColorStop(0, c0); q.addColorStop(1, c1); g.fillStyle = q; g.strokeStyle = '#090a0b'; g.lineWidth = 7; g.beginPath(); g.roundRect ? g.roundRect(x - w / 2, y - h / 2, w, h, 14) : g.rect(x - w / 2, y - h / 2, w, h); g.stroke(); g.fill(); }, txt = (g, t, x, y, f, col = '#ffb45a', al = 'center') => { g.fillStyle = col; g.font = `600 ${f}px ${F}`; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(t, x, y); };
+    const A = this.dialS, B = this.dialR, D = this.dialA, km = car.odo / 1000, g = A.g, h = B.g, d = D.g; g.drawImage(A.base, 0, 0); h.drawImage(B.base, 0, 0); d.drawImage(D.base, 0, 0);
+    box(g, 384, 588, 372, 200, '#5a1a10', '#7c2415'); txt(g, st.engine ? 'CHECK ENGINE' : (km % 1000).toFixed(1).padStart(5, '0'), 384, 540, st.engine ? 40 : 56, st.engine ? '#ffd23a' : '#ffb45a'); g.fillStyle = 'rgba(255,170,90,0.35)'; g.fillRect(230, 586, 308, 3); txt(g, (187432 + km).toFixed(0), 384, 634, 56);
+    const row = [[st.lights && !st.high, 'lo', '#33f06a'], [st.high, 'hi', '#4b8bff'], [st.fog, 'fog', '#33f06a']]; row.forEach(([on, ic, c], i) => on && lamp(g, 262 + i * 122, 214 + (i === 1 ? -4 : 14), ic, c, true, 1.35));
+    const now = new Date(); box(h, 384, 622, 330, 96, '#4a210f', '#6a2f12'); txt(h, car.reverse ? 'R' : car.speed < 0.2 && !(st.thr > 0.05) ? 'P' : 'D', 268, 624, 74, '#ffd08a'); txt(h, `${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`, 440, 624, 70);
+    box(d, 384, 622, 330, 96, '#4a210f', '#6a2f12'); txt(d, `${st.temp > 0 ? '+' : ''}${(st.temp ?? 22).toFixed(1)}°C`, 384, 624, 68);
+    if (car.absActive && car.speed > 1) lamp(h, 270, 330, 'ABS', '#ffb21a', true, 1.9); if (!car.esp || car.espActive || car.tcCut > 0.05) lamp(h, 498, 330, 'ESP', '#ffb21a', true, 1.9); if (st.hand) lamp(h, 384, 500, '(!)', '#ff3524', true, 2.0); if (st.engine) lamp(d, 384, 520, 'CHECK', '#ffb21a', true, 1.8);
+    D.t.needsUpdate = true;
+    A.t.needsUpdate = B.t.needsUpdate = true;
+  }
   // soft ambient-occlusion shadow under the car so it sits on the road
   buildContactShadow() {
     const c = document.createElement('canvas'); c.width = 128; c.height = 256; const g = c.getContext('2d'); const img = g.createImageData(128, 256);
@@ -538,17 +684,24 @@ export class CarVisual {
       if (spn) spn.rotation.z = -(car.wang[i] % (Math.PI * 2));
     });
     if (P.Steer && this.steerQ0) { this._sq = this._sq || new THREE.Quaternion(); this._sq.setFromAxisAngle(this.steerAxisP, car.steer * SP.steerRatio); P.Steer.quaternion.copy(this._sq).multiply(this.steerQ0); }   // turn about the column (the pivot's own local y), not an Euler component
+    if (this.clCtx) { const st = { lights, high, fog, hand: car.hand, thr: car.thr, temp: car.env && car.env.temp, engine: car.misfire > 0 || (this.dmg && this.dmg.state.front > 0.6) }, key = [this.blinkOn, indL, indR, lights, high, fog, car.hand, car.esp, car.espActive || car.tcCut > 0.05, car.absActive && car.speed > 1, car.reverse, car.speed < 0.2, st.temp, st.engine, Math.floor(car.odo / 100), Math.floor(Date.now() / 60000)].join(); if (key !== this.clKey) { this.clKey = key; this.drawCluster(car, st); } }
     if (this.dashCtx && (this.dashT = (this.dashT || 0) + dt) > 0.08) { this.dashT = 0; this.drawDash(car); }
     if (this.speedNeedle && dt > 0) {   // needles follow with a little lag like real air-cored gauges
       const kmh = Math.min(262, Math.abs(car.vx) * 3.6), rpm = Math.min(7.2, car.rpm / 1000);
       this.gaugeV += (kmh - this.gaugeV) * Math.min(1, dt * 6); this.gaugeR += (rpm - this.gaugeR) * Math.min(1, dt * 9);
-      this.speedNeedle.rotation.z = (135 - 270 * this.gaugeV / 260) * Math.PI / 180; this.revNeedle.rotation.z = (135 - 270 * this.gaugeR / 7) * Math.PI / 180;
+      this.speedNeedle.rotation.z = (114 - 228 * this.gaugeV / 260) * Math.PI / 180; this.revNeedle.rotation.z = (120 - 240 * this.gaugeR / 7) * Math.PI / 180;
+      this.engT = Math.min(87, (this.engT ?? 40) + dt * (0.25 + car.rpm / 6000)); this.fuelNeedle.rotation.z = (-124 + 98 * Math.max(0.05, 0.78 - car.odo / 500000)) * Math.PI / 180; this.tempNeedle.rotation.z = (124 - 98 * (this.engT - 40) / 120) * Math.PI / 180;
     }
+    this.dirt.update(car, dt, this.root);
+    if (dt > 0 && car.misfire > 0) { const j = car.misfire * 0.0035 * Math.max(0.25, 1 - car.speed / 12); this.roll += (Math.random() - 0.5) * j; this.pitch += (Math.random() - 0.5) * j * 0.5; }   // the body shivers on an uneven idle
+    if (dt > 0) this.updateDebris(dt);
+    if (this.bumpers && !this.bumpers.F.on) fog = false;   // the fog lamps left with the bumper
     if (this.doors && car.speed > 2.5) this.doors = false;
     if (this.trunk && car.speed > 2.5) this.trunk = false;
     this.doorA += ((this.doors ? 1 : 0) - this.doorA) * Math.min(1, dt * 3.5);
     this.trunkA += ((this.trunk ? 1 : 0) - this.trunkA) * Math.min(1, dt * 2.5);
-    const ease = x => x * x * (3 - 2 * x), da = ease(this.doorA) * 1.15, ta = ease(this.trunkA) * 0.9;
+    const ease = x => x * x * (3 - 2 * x), da = ease(this.doorA) * 1.15, ta = ease(this.trunkA) * (this.lidParts ? 1.25 : 0.9);
+    if (this.bootBox) { this.bootBox.visible = this.trunkA > 0.01; this.bootLamp.intensity = this.trunkA > 0.05 ? 0.5 : 0; }
     if (P.Door_LF) P.Door_LF.rotation.y = -da; if (P.Door_LR) P.Door_LR.rotation.y = -da * 0.95;
     if (P.Door_RF) P.Door_RF.rotation.y = da; if (P.Door_RR) P.Door_RR.rotation.y = da * 0.95;
     if (P.Trunk) P.Trunk.rotation.z = -ta;
@@ -564,7 +717,7 @@ export class CarVisual {
     em(this.L.tail, braking ? bk * k : (lights ? 0.45 : 0));
     em(this.L.brake, braking ? bk * k : 0);
     em(this.L.rev, car.reverse ? 1.6 * k : 0);
-    em(this.L.fog, fog ? 1.8 * k : 0);
+    em(this.L.fog, fog ? 3.2 * k : 0);
     if (this.gaugeMats) { const gi = night ? (lights ? 1.1 : 0.9) : 0.18; this.gaugeMats.forEach((m, i) => m.emissiveIntensity = i % 2 ? gi * 1.6 : gi); }
     const blink = (simT % 0.8) < 0.42;
     em(this.L.indL, indL && blink ? 2.6 * k : 0); em(this.L.indR, indR && blink ? 2.6 * k : 0);
@@ -575,12 +728,20 @@ export class CarVisual {
     }
     if (this.coneMat) this.coneMat.uniforms.uI.value = lights ? (night ? (high ? 0.05 : 0.032) : 0.0) : 0;   // faint haze only: bright shafts read as white stripes on the road
     if (this.beam) { this.beam.intensity = lights ? (high ? 90000 : 55000) : 0; this.beam.map = high ? beamHigh : beamLow; this.beam.castShadow = lights; }
-    if (this.fogLight) this.fogLight.intensity = fog ? (night ? 900 : 0) : 0;
+    if (this.fogLight) {   // W210: brightness on the road is set directly, by day the pool of light stays visible but weaker
+      this.beam.map = high ? wHigh.tex : wLow.tex; this.beam.intensity = lights ? (high ? wHigh.peak : wLow.peak) * (night ? (high ? 4.2 : 6) : 3.6) * (car.env && car.env.snow && night ? 0.38 : 1) * (this.dmg && this.dmg.state.front > 0.55 ? 0.5 : 1) * (car.misfire > 0 ? 1 - car.misfire * (0.35 + 0.15 * Math.random()) : 1) : 0;   // a hard frontal hit leaves one lamp
+      this.fogLight.intensity = fog ? wFog.peak * (night ? 3.2 : 1.6) * (car.env && car.env.snow && night ? 0.4 : 1) : 0;
+    }
     this.revLight.intensity = car.reverse && night ? 1.2 : 0;
     // tyre smoke from the contact patches: sliding speed = longitudinal slip speed + lateral sliding
     if (this.smoke && dt > 0) {
       for (let i = 0; i < 4; i++) {
-        if (car.surfaceMu[i] < 0.9) continue;
+        if (car.env.snow || car.env.aqua) {   // snow dust / water spray behind the wheels: from speed, wheelspin and loose depth
+          const sp = car.speed, spin = Math.abs(car.w[i] * (i < 2 ? SP.rf : SP.rr) - car.vx), base = car.env.snow ? Math.min(30, sp * 1.1) + Math.min(60, spin * 7) + (car.depth[i] > 0.05 ? sp * 5 : 0) : sp > 9 ? (sp - 9) * 1.6 : 0;
+          if (base > 2 && (sp > 1 || spin > 1)) { const wp = SP.wpos, wx = car.x + wp[i][0] * cy - wp[i][1] * sy, wy = car.y + wp[i][0] * sy + wp[i][1] * cy; this.smoke.emit(this.smokeKey * 4 + i, dt, Math.min(base * 0.45, 32), wx, -wy, (car.vx * cy - car.vy * sy) * 0.6, -(car.vx * sy + car.vy * cy) * 0.6); }
+          continue;
+        }
+        if (car.surfaceMu[i] < 0.9 || car.env.id === 'ice') continue;
         const vl = Math.abs(car.w[i] * (i < 2 ? SP.rf : SP.rr) - car.vx);
         const vt = Math.abs(Math.tan(car.alpha[i])) * Math.max(Math.abs(car.vx), 0.5);
         const slide = Math.hypot(vl, vt);
@@ -595,6 +756,6 @@ export class CarVisual {
       }
     }
   }
-  remove(scene) { scene.remove(this.root); }
+  remove(scene) { scene.remove(this.root); if (this.bumpers) for (const b of Object.values(this.bumpers)) if (b.fly) scene.remove(b.g); }
 }
 export { WPOS };
