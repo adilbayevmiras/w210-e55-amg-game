@@ -16,6 +16,7 @@ check('city generated (buildings, trees, lamps, colliders)', c.buildings > 2000 
 s = await G(() => { window.__game.fast(0.3); return window.__game.state; });
 const mu = await G(() => window.__game.mu ? window.__game.mu() : null);
 check('spawn is on the road', mu ? mu.every(m => m === 1) : true, JSON.stringify(mu));
+await G(() => { window.__game.trafficMode('off'); return 1; });
 // drive up Mangilik El: full throttle 6 s
 const p0 = { x: s.x, y: s.y };
 s = await G(() => { const g = window.__game; g.force({ on: true, thr: 1, brk: 0, steer: 0, hand: 0 }); g.fast(6); return g.state; });
@@ -29,6 +30,9 @@ check('Pyramid stops the car (no driving through)', s.x > 2351 + 30, `x=${s.x.to
 // collision with generated buildings: straight at the nearest long wall of five different houses
 const hits = await G(() => { const g = window.__game; g.setup('astana', 'free'); const T = g.trk(), out = []; for (let k = 0; k < 5; k++) { const b = T.boxes.filter(q => q.front)[k * 700 + 40], sd = b.front[1], nx = -Math.sin(b.a) * sd, ny = Math.cos(b.a) * sd, D = b.d / 2 + 9; g.teleport(b.x + nx * D, b.y + ny * D, Math.atan2(-ny, -nx)); g.force({ on: true, thr: 1, brk: 0, steer: 0, hand: 0 }); g.fast(4); const s = g.state; out.push((s.x - b.x) * nx + (s.y - b.y) * ny - b.d / 2); } return out; });
 check('houses are solid (a car driven at the wall stays outside)', hits.every(d => d > 0.5), hits.map(d => d.toFixed(1)).join(' '));
+// traffic keeps to the streets, moves, does not pile up; a kerb is felt
+const tf = await G(() => { const g = window.__game; g.setup('astana', 'free'); g.trafficMode('dense'); g.force({ on: true, thr: 0, brk: 1, steer: 0, hand: 0 }); g.fast(25); const T = g.traffic(), k = g.trk(); let off = 0, hit = 0; T.cars.forEach((a, i) => { if (!k.onStreet(a.x, a.y, 1.5)) off++; T.cars.forEach((b, j) => { if (j > i && Math.hypot(a.x - b.x, a.y - b.y) < 2.3) hit++; }); }); const r = { n: T.cars.length, go: T.cars.filter(c => c.v > 1).length, off, hit }; g.trafficMode('off'); return r; });
+check('traffic drives in its lanes', tf.n > 25 && tf.go > tf.n * 0.35 && tf.off <= 2 && tf.hit <= 1, JSON.stringify(tf));
 // every season and weather draws without errors, no house stands on a road
 await G(() => { const g = window.__game; for (const q of ['autumn', 'winter', 'spring', 'summer']) { g.season(q); g.fr && g.fr(); } });
 const onRoad = await G(() => { const T = window.__game.trk(); let n = 0; for (const b of T.boxes.filter((_, i) => i % 9 === 0)) { const c = Math.cos(b.a), s = Math.sin(b.a); if (T.roadPts.some(p => Math.abs(p.x - b.x) < 45 && Math.abs(p.y - b.y) < 45 && Math.abs((p.x - b.x) * c + (p.y - b.y) * s) < b.w / 2 && Math.abs(-(p.x - b.x) * s + (p.y - b.y) * c) < b.d / 2)) n++; } return n; });

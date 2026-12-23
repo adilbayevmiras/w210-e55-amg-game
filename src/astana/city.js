@@ -6,6 +6,7 @@ import { OSM } from './osm.js';
 import * as L from './landmarks.js';
 import { landmarkMaterials } from './landmarks.js';
 import { waterMaterial, facadeMaterial } from '../gfx.js';
+import { District, GARDEN } from './district.js';
 import { T } from './textures.js';
 import { REAL, SHAPES } from './real.js';
 import * as ST from './street.js';
@@ -123,7 +124,7 @@ export class AstanaTrack {
     this.colliders = []; this.cgrid = new Map(); this.CELL = 40;
     this.mats = { night: [] }; this.t0 = performance.now();
     this.buildRiver(); this.buildRoads(); this.buildRaster(); this.buildGround(); this.buildRoadMeshes();
-    this.buildLandmarks(); this.buildPaving(); this.buildFountains(); this.buildEmbankments(); this.buildMalls(); this.buildWash(); this.buildReal(); this.buildBuildings(); this.buildStreet(); this.buildTrees(); this.buildLamps(); this.buildParkedCars();
+    this.buildLandmarks(); this.buildPaving(); this.buildFountains(); this.buildEmbankments(); this.buildMalls(); this.buildDistrict(); this.buildWash(); this.buildReal(); this.buildBuildings(); this.buildStreet(); this.buildTrees(); this.buildLamps(); this.buildParkedCars(); this.district.finish();
     this.tileAll(); this.buildMinimapCanvas(); this.buildMarker();
     this.pts = this.roadPts; // used by generic code for respawn fallbacks
   }
@@ -401,6 +402,14 @@ export class AstanaTrack {
       this.addCollider({ t: 'b', x: at[0], y: at[1], hx: d.a ? d.a * 0.9 : d.r * 0.66, hz: d.b ? d.b * 0.9 : d.r * 0.5, a }); this.exclude.push([at, d.r]); this.realPlaced.push([d.name, Math.round(Math.hypot(at[0] - d.p[0], at[1] - d.p[1]))]);
     }
   }
+  // signed distance outside the nearest carriageway edge that has a kerb stone, and the direction away from the road
+  kerbAt(x, y) { let best = 99, nx = 0, ny = 0, gap = false; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of this.rgrid.get(this.key(x + a * 12, y + b * 12, 50)) || []) { const dx = x - q.x, dy = y - q.y, co = Math.cos(q.h), si = Math.sin(q.h), al = dx * co + dy * si; if (Math.abs(al) > 3) continue; const l = -dx * si + dy * co, w = this.roads[q.ri].w, e = Math.abs(l) - w / 2; if (e < best) { best = e; nx = -si * Math.sign(l); ny = co * Math.sign(l); if (Math.abs(e) < 0.8) gap = this.patchNear(q.x, q.y, w * 0.62 + 5); } } return best > 20 ? null : { d: best, nx, ny, gap }; }
+  onStreet(x, y, m = 0) { const L = []; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of this.rgrid.get(this.key(x + a * 50, y + b * 50, 50)) || []) { if (Math.hypot(q.x - x, q.y - y) < this.roads[q.ri].w / 2 + m) return true; } return false; }
+  // collision ring segment as a fan of boxes
+  addSector(c, r0, r1, a0, a1) { const n = Math.ceil((a1 - a0) * r1 / 9), w = (a1 - a0) / n; for (let i = 0; i < n; i++) { const a = a0 + (i + 0.5) * w, R = (r0 + r1) / 2; this.addCollider({ t: 'b', x: c[0] + Math.cos(a) * R, y: c[1] + Math.sin(a) * R, hx: (r1 - r0) / 2, hz: r1 * Math.tan(w / 2), a }); } }
+  buildDistrict() {
+    const D = this.district = new District(this, T.paving()), m = OSM.malls.find(q => OSM.names[q[0]] === 'Mega Silk Way'); D.arch(this.landmarks.arch.yaw); D.garden(); D.ulyDala(); if (m) D.mega(pairs(m.slice(3))); D.expo(); D.lrt(); this.exclude.push(...D.keep);
+  }
   // self-service wash on the free plot nearest to the start, driving in straight off the street
   buildWash() {
     const s0 = this.startPose(0), W = BAY.w * BAY.n / 2 + 1; let best = null, bd = 1e9;
@@ -470,23 +479,24 @@ export class AstanaTrack {
       const z = this.heightAt(cx, cy); mark(cx, cy, w, d, a); boxes.push({ x: cx, y: cy, w, d, h: z.h * 0.7, a, glass: z.glass * 0.6 });
     }
     // no house may stand on a carriageway
-    { const S = 60, grid = new Map(); for (const p of this.roadPts) { const k = Math.floor(p.x / S) * 10007 + Math.floor(p.y / S); (grid.get(k) || grid.set(k, []).get(k)).push(p); }
-      const onRoad = b => { const c = Math.cos(b.a), s = Math.sin(b.a); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const p of grid.get((Math.floor(b.x / S) + i) * 10007 + Math.floor(b.y / S) + j) || []) { const m = this.roads[p.ri].w / 2 + 4.5, X = p.x - b.x, Y = p.y - b.y; if (Math.abs(X * c + Y * s) < b.w / 2 + m && Math.abs(-X * s + Y * c) < b.d / 2 + m) return true; } return false; };
-      for (let i = boxes.length - 1; i >= 0; i--) if (onRoad(boxes[i])) boxes.splice(i, 1); }
-    this.boxes = boxes; const solid = [...boxes, ...this.realBoxes], extra = [], riser = [], crown = [], seed = () => Math.floor(rnd() * 3200) / 32, pick = L => L[Math.floor(rnd() * L.length)];
+    const S = 60, grid = new Map(); for (const p of this.roadPts) { const k = Math.floor(p.x / S) * 10007 + Math.floor(p.y / S); (grid.get(k) || grid.set(k, []).get(k)).push(p); }
+    const onRoad = b => { const c = Math.cos(b.a), s = Math.sin(b.a); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const p of grid.get((Math.floor(b.x / S) + i) * 10007 + Math.floor(b.y / S) + j) || []) { const m = this.roads[p.ri].w / 2 + 4.5, X = p.x - b.x, Y = p.y - b.y; if (Math.abs(X * c + Y * s) < b.w / 2 + m && Math.abs(-X * s + Y * c) < b.d / 2 + m) return true; } return false; };
+    for (let i = boxes.length - 1; i >= 0; i--) if (onRoad(boxes[i])) boxes.splice(i, 1);
+    this.boxes = boxes; const plan = this.district.boxes.filter(b => !b.riser && !onRoad(b)), solid = [...boxes, ...this.realBoxes, ...plan], extra = [], riser = [], crown = [], seed = () => Math.floor(rnd() * 3200) / 32, pick = L => L[Math.floor(rnd() * L.length)];
     const glassCols = [0x6f8fa6, 0x6a8f99, 0x8ba0ad, 0x9a8d70, 0x5d7f99, 0x7e9c9a, 0x50667a], wallCols = [0xd9d2c4, 0xe2ddd2, 0xc9b79c, 0xd6cbb8, 0xb9bfc4, 0xd9c9a4, 0xc49a84, 0xe6e3dc, 0xc9bca6, 0xd5d8d8], brickCols = [0xa5796a, 0x96695a, 0xb59377, 0xc4ae94, 0xcfc5b6, 0x86604f], stoneCols = [0xe4dccb, 0xdccfb6, 0xe8e5de];
     for (const b of solid) {
-      const g = b.glass, h = b.h; b.kind = b.fix ? (g > 0.55 ? pick([6, 6, 7, 5]) : pick([8, 9, 4])) : g > 0.55 ? (h > 45 ? pick([5, 5, 6, 6, 7, 7, 8, 2]) : pick([4, 5, 6, 8, 9])) : g > 0.3 ? pick([2, 2, 3, 3, 1, 1, 0, 8, 4]) : pick([0, 0, 0, 1, 1, 3, 2]);
+      const g = b.glass, h = b.h; b.kind = b.plan ? b.kind : b.fix ? (g > 0.55 ? pick([6, 6, 7, 5]) : pick([8, 9, 4])) : g > 0.55 ? (h > 45 ? pick([5, 5, 6, 6, 7, 7, 8, 2]) : pick([4, 5, 6, 8, 9])) : g > 0.3 ? pick([2, 2, 3, 3, 1, 1, 0, 8, 4]) : pick([0, 0, 0, 1, 1, 3, 2]);
       const K = b.kind; b.glassy = K > 4 && K < 8; b.col = b.fix || pick(b.glassy ? glassCols : K === 1 ? brickCols : K > 7 ? stoneCols : wallCols); if (b.fix && K < 8 && K > 4) b.glassy = true;
       b.st = [seed(), K, K > 3 ? 3.5 + rnd() * 0.4 : 2.95 + rnd() * 0.2, K === 5 ? 3.4 : K > 3 ? 3.0 + rnd() * 0.6 : 3.1 + rnd() * 0.5]; this.addCollider({ t: 'b', x: b.x, y: b.y, hx: b.w / 2, hz: b.d / 2, a: b.a });
       const at = (u, v) => { const c = Math.cos(b.a), s = Math.sin(b.a); return { x: b.x + u * c - v * s, y: b.y + u * s + v * c, a: b.a }; }, o = K === 9 ? 1.3 : b.glassy ? 0.24 : 0.6;
       crown.push({ ...b, z: h - (K === 9 ? 0.7 : 0.35), s: [b.w + o, K === 9 ? 1.1 : b.glassy ? 0.9 : 0.75, b.d + o], cc: b.glassy ? 0x59626a : K === 1 ? 0xd9d3c8 : b.col }); if (K === 9 || K === 8) crown.push({ ...b, z: 3.9, s: [b.w + 0.5, 0.35, b.d + 0.5], cc: b.col });
       // stacks of loggias standing out of the wall, a podium under the towers, a set-back top
-      if (K < 4 && h > 14 && b.w > 20) { const n = Math.min(3, Math.floor(b.w / 13)), bw = b.st[3]; for (const sd of [-1, 1]) for (let k = 0; k < n; k++) { const u = ((k + 0.5) / n - 0.5) * b.w; riser.push({ ...at(u, sd * b.d / 2), w: bw * (n < 2 ? 2 : 1), d: 1.9, h: h - 4.6, base: 4.0, col: b.col, st: [b.st[0] + k * 0.5, K < 2 ? 10 : 11, b.st[2] * (h - 4.6) / (h - 4.25), bw] }); } }
+      if (!b.plan && K < 4 && h > 14 && b.w > 20) { const n = Math.min(3, Math.floor(b.w / 13)), bw = b.st[3]; for (const sd of [-1, 1]) for (let k = 0; k < n; k++) { const u = ((k + 0.5) / n - 0.5) * b.w; riser.push({ ...at(u, sd * b.d / 2), w: bw * (n < 2 ? 2 : 1), d: 1.9, h: h - 4.6, base: 4.0, col: b.col, st: [b.st[0] + k * 0.5, K < 2 ? 10 : 11, b.st[2] * (h - 4.6) / (h - 4.25), bw] }); } }
       if (!b.fix && b.glassy && h > 48) extra.push({ ...at(0, 0), w: b.w + 7, d: b.d + 7, h: 8 + rnd() * 4.5, base: 0, col: pick(stoneCols), st: [seed(), pick([4, 8, 5]), 3.8, 3.4], pod: true });
       if (!b.fix && h > 70 && rnd() < 0.6) { const t = { ...b, base: h, w: b.w * 0.72, d: b.d * 0.72, h: 8 + rnd() * 20, st: [...b.st] }; extra.push(t); crown.push({ ...t, z: h + t.h - 0.3, s: [t.w + 0.24, 0.8, t.d + 0.24], cc: 0x59626a }); }
     }
     for (const e of extra) if (e.pod) crown.push({ ...e, z: e.h - 0.35, s: [e.w + 0.4, 0.8, e.d + 0.4], cc: e.col });
+    for (const e of this.district.boxes) if (e.riser) riser.push({ ...e, st: [seed(), e.kind, 3.3, e.w / Math.max(1, Math.round(e.w / 4))] });
     const all = [...solid, ...extra], geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat = facadeMaterial(); this.facade = mat;
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color(), Y = new THREE.Vector3(0, 1, 0); this.lodB = [];
     const put = (im, i, b) => { q.setFromAxisAngle(Y, b.a); m4.compose(new THREE.Vector3(b.x, b.base || 0, -b.y), q, new THREE.Vector3(b.w, b.h, b.d)); im.setMatrixAt(i, m4); im.setColorAt(i, col.setHex(b.col)); }, perGeo = (g, list) => { const st = new Float32Array(list.length * 4); list.forEach((b, i) => st.set(b.st, i * 4)); g.setAttribute('aStyle', new THREE.InstancedBufferAttribute(st, 4)); };
@@ -495,7 +505,7 @@ export class AstanaTrack {
     this.buildingCount = all.length;
     // paving round every house with a path to the pavement, entrances with canopies, plant rooms on the roofs
     const pave = { p: [], u: [], i: [] }, quad = (cx, cy, a, hw, hd, y) => { const c = Math.cos(a), s = Math.sin(a), n = pave.p.length / 3; for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const x = cx + u * hw * c - v * hd * s, yy = cy + u * hw * s + v * hd * c; pave.p.push(x, y, -yy); pave.u.push(x / 3, yy / 3); } pave.i.push(n, n + 1, n + 2, n, n + 2, n + 3); }, porch = [], plant = [];
-    for (const b of [...boxes, ...this.realBoxes]) { quad(b.x, b.y, b.a, b.w / 2 + 3.2, b.d / 2 + 3.2, 0.014); const c = Math.cos(b.a), s = Math.sin(b.a), q = b.front; if (q) { const L = q[0]; quad(b.x + -s * q[1] * (b.d / 2 + L / 2), b.y + c * q[1] * (b.d / 2 + L / 2), b.a, 1.7, L / 2 + 1, 0.016); }
+    for (const b of [...boxes, ...this.realBoxes, ...plan]) { quad(b.x, b.y, b.a, b.w / 2 + 3.2, b.d / 2 + 3.2, 0.014); const c = Math.cos(b.a), s = Math.sin(b.a), q = b.front; if (q) { const L = q[0]; quad(b.x + -s * q[1] * (b.d / 2 + L / 2), b.y + c * q[1] * (b.d / 2 + L / 2), b.a, 1.7, L / 2 + 1, 0.016); }
       const sd = q ? q[1] : 1, n = Math.max(1, Math.round(b.w / 24)); for (let k = 0; k < n; k++) { const u = (k + 0.5) / n * b.w - b.w / 2; porch.push({ x: b.x + u * c - s * sd * (b.d / 2 + 0.9), y: b.y + u * s + c * sd * (b.d / 2 + 0.9), a: b.a + (sd > 0 ? 0 : Math.PI) }); }
       if (b.h < 100) for (let k = 0; k < 1 + (b.w > 26 ? 1 : 0); k++) { const u = (rnd() - 0.5) * b.w * 0.6, v = (rnd() - 0.5) * b.d * 0.4; plant.push({ x: b.x + u * c - v * s, y: b.y + u * s + v * c, z: b.h, a: b.a, s: [2.5 + rnd() * 3, 1.8 + rnd() * 1.6, 2.2 + rnd() * 1.6] }); } }
     const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pave.p, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(pave.u, 2)); pg.setIndex(pave.i); pg.computeVertexNormals(); const pt = T.paving().clone(); pt.needsUpdate = true; pt.repeat.set(1, 1); const pmesh = new THREE.Mesh(pg, new THREE.MeshStandardMaterial({ map: pt, color: 0xbdbab2, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -1 })); pmesh.receiveShadow = true; pmesh.userData = { cell: 420, far: 750 }; this.group.add(pmesh);
@@ -513,12 +523,12 @@ export class AstanaTrack {
     for (const poly of PARKS) { const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]); const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); for (let k = 0; k < (x1 - x0) * (y1 - y0) / 700; k++) { const x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0); if (this.clsAt(x, y) === C.park) spots.push([x, y]); } }
     // keep every trunk and crown off the carriageway: the trunk cell must be walk / grass / park / plaza and no road or water within the crown radius
     const okCls = new Set([C.walk, C.grass, C.park, C.plaza]);
-    const ws = this.washSt, clear = ([x, y]) => { if (ws && Math.hypot(x - ws.x, y - ws.y) < 17) return false; if (!okCls.has(this.clsAt(x, y))) return false; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; for (const r of [1.6, 3.0]) { const c = this.clsAt(x + Math.cos(a) * r, y + Math.sin(a) * r); if (c === C.road || c === C.water) return false; } } return true; };
+    const ws = this.washSt, clear = ([x, y]) => { if (ws && Math.hypot(x - ws.x, y - ws.y) < 17) return false; if (this.district.paths(x, y) || this.contact(x, y, 1.2)) return false; if (!okCls.has(this.clsAt(x, y))) return false; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; for (const r of [1.6, 3.0]) { const c = this.clsAt(x + Math.cos(a) * r, y + Math.sin(a) * r); if (c === C.road || c === C.water) return false; } } return true; };
     // yards: a few trees by every house
     const yard = []; for (const b of this.boxes) { const c = Math.cos(b.a), s = Math.sin(b.a), n = 2 + Math.floor(rnd() * 4); for (let k = 0; k < n; k++) { const sd = rnd() < 0.5 ? -1 : 1, end = rnd() < 0.3, u = end ? sd * (b.w / 2 + 6 + rnd() * 2) : (rnd() - 0.5) * b.w, v = end ? (rnd() - 0.5) * b.d : sd * (b.d / 2 + (b.glassy ? 8 : 6) + rnd() * 3); yard.push([b.x + u * c - v * s, b.y + u * s + v * c]); } }
     const before = spots.length; for (let i = spots.length - 1; i >= 0; i--) if (!clear(spots[i])) spots.splice(i, 1); this.treesRejected = before - spots.length;
-    for (let i = yard.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [yard[i], yard[j]] = [yard[j], yard[i]]; } spots.length = Math.min(spots.length, 9000); for (const q of yard) if (spots.length < 46000 && this.clsAt(q[0], q[1]) === C.grass && clear(q)) spots.push(q);
-    const N = spots.length, items = spots.map(([x, y]) => ({ x, y, s: 0.8 + rnd() * 0.6, sy: 0.9 + rnd() * 0.4, a: rnd() * 6.28, h: 0.24 + rnd() * 0.06, sat: 0.38 + rnd() * 0.2, l: 0.24 + rnd() * 0.1 }));
+    for (let i = yard.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [yard[i], yard[j]] = [yard[j], yard[i]]; } spots.length = Math.min(spots.length, 9000); for (const q of this.district.trees) if (clear(q)) spots.push(q); for (const q of yard) if (spots.length < 46000 && this.clsAt(q[0], q[1]) === C.grass && clear(q)) spots.push(q);
+    const N = spots.length, items = spots.map(([x, y, grove]) => ({ x, y, grove, s: 0.8 + rnd() * 0.6, sy: 0.9 + rnd() * 0.4, a: rnd() * 6.28, h: 0.24 + rnd() * 0.06, sat: 0.38 + rnd() * 0.2, l: 0.24 + rnd() * 0.1 }));
 const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide, vertexColors: true, roughness: 0.88, envMapIntensity: 0.35 }); crownMat.userData.time = { value: 0 }; crownMat.defines = Object.assign(crownMat.defines || {}, { WX_TREE: '' });
     crownMat.onBeforeCompile = sh => { sh.uniforms.uTime = crownMat.userData.time; sh.vertexShader = 'uniform float uTime; varying float vTr;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vTr = fract(instanceMatrix[3][0] * 0.371 + instanceMatrix[3][2] * 0.593);
@@ -527,7 +537,7 @@ const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alph
     this.crownMat = crownMat; this.leafMap = crownMat.map; this.twigMap = ST.twigTexture(rnd); this.setSeason(this.seasonId || 'summer'); const firMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, envMapIntensity: 0.25 });
     const m4 = new THREE.Matrix4(), col = new THREE.Color(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
     const set = (im, i, t) => { q.setFromAxisAngle(Y, t.a); m4.compose(new THREE.Vector3(t.x, 0, -t.y), q, new THREE.Vector3(t.s, t.s * t.sy, t.s)); im.setMatrixAt(i, m4); };
-    items.forEach(t => { const k = Math.sin(t.x * 0.013) + Math.sin(t.y * 0.017) + rnd() * 0.9; t.kind = k > 1.35 ? 2 : k > 0.2 ? 1 : 0; });   // species come in stretches, like real street planting
+    items.forEach(t => { const k = Math.sin(t.x * 0.013) + Math.sin(t.y * 0.017) + rnd() * 0.9; t.kind = t.grove !== undefined ? [0, 2, 1, 0, 2, 1, 1][t.grove % 7] : k > 1.35 ? 2 : k > 0.2 ? 1 : 0; });   // species come in stretches, like real street planting
     this.lod = []; const kinds = [ST.treeGeometry(rnd, { h: 7.2, r: 1.9, ry: 2.3 }), ST.treeGeometry(rnd, { h: 8.6, r: 1.35, ry: 3.1, cards: 24, size: 2.0 }), ST.spruceGeometry()];
     // near trees in full, far ones as a few big cards: each tree switches by itself at 150 m, in the vertex shader
     this.eye = { value: new THREE.Vector3() }; const half = (m, far) => { const c = far ? m.clone() : m, prev = m.onBeforeCompile; if (far) { c.userData = { time: m.userData.time }; c.defines = Object.assign({}, m.defines); } const eye = this.eye;
@@ -563,15 +573,15 @@ const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alph
     const glass = new THREE.MeshStandardMaterial({ map: wallTex, metalness: 0.8, roughness: 0.14 }), stone = new THREE.MeshStandardMaterial({ map: T.stone(1, 1), roughness: 0.7 });
     const wallG = [], roofG = [];
     for (const m of OSM.malls) {
-      const name = OSM.names[m[0]] || '', pts = pairs(m.slice(3));
+      const name = OSM.names[m[0]] || '', pts = pairs(m.slice(3)), own = name === 'Mega Silk Way';
       const gov = /Министрлік|Мұражай|Театр/.test(name), h = gov ? 34 : m[1] === 'station' ? 18 : 16 + (m[2] > 30000 ? 10 : 4);
       const shape = new THREE.Shape(pts.map(p => new THREE.Vector2(p[0], p[1])));
       const g = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false }); g.rotateX(-Math.PI / 2);
       { const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) { const hor = Math.abs(n.getY(i)) > 0.5; uv.setXY(i, hor ? p.getX(i) / 20 : (Math.abs(n.getX(i)) > Math.abs(n.getZ(i)) ? p.getZ(i) : p.getX(i)) / 8, hor ? p.getZ(i) / 20 : p.getY(i) / 8); } }
-      (gov ? roofG : wallG).push(g);
+      if (!own) (gov ? roofG : wallG).push(g);
       for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; this.addCollider({ t: 's', ax: a[0], ay: a[1], bx: b[0], by: b[1], r: 0.4 }); }
       // sign on the longest wall
-      if (name && !gov) {
+      if (name && !gov && !own) {
         let bi = 0, bl = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l > bl) { bl = l; bi = i; } }
         const a = pts[bi], b = pts[(bi + 1) % pts.length], cx = (a[0] + b[0]) / 2, cy = (a[1] + b[1]) / 2; let ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
         // outward normal (polygon may be either winding)
@@ -606,7 +616,7 @@ const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alph
     const steel = new THREE.MeshStandardMaterial({ color: 0x5b6268, metalness: 0.5, roughness: 0.45 }), pole = mergeGeometries([new THREE.CylinderGeometry(0.07, 0.09, 5.6, 8).translate(0, 2.8, 0).toNonIndexed(), new THREE.CylinderGeometry(0.05, 0.05, 3.4, 6).rotateX(Math.PI / 2).translate(0, 5.5, -1.7).toNonIndexed(), new THREE.BoxGeometry(0.24, 1.02, 0.34).translate(0, 5.3, -3.2).toNonIndexed(), new THREE.BoxGeometry(0.24, 1.02, 0.34).translate(0, 3.0, -0.22).toNonIndexed()]);   // arm reaches over the road; lamps face the oncoming driver
     tiled(this.group, pole, steel, sig, set, { lod: 420, lodList: this.lodD }); this.sigM = [];
     for (const g of [0, 1]) for (const [k, c, dy] of [['r', 0xff2a1c, 0.32], ['y', 0xffb01c, 0], ['g', 0x1fff6a, -0.32]]) { const m = new THREE.MeshStandardMaterial({ color: 0x15171a, emissive: c, emissiveIntensity: 0, roughness: 0.4 }); this.sigM.push([g, k, m]); tiled(this.group, mergeGeometries([new THREE.CircleGeometry(0.115, 14).rotateY(-Math.PI / 2).translate(-0.125, 5.3 + dy, -3.2), new THREE.CircleGeometry(0.115, 14).rotateY(-Math.PI / 2).translate(-0.125, 3.0 + dy, -0.22)]), m, sig.filter(t => t.g === g), set, { shadow: false, receive: false, lod: 420, lodList: this.lodD }); }
-    sig.forEach(t => this.addCollider({ t: 'c', x: t.x, y: t.y, r: 0.15 }));
+    this.sigList = sig; sig.forEach(t => this.addCollider({ t: 'c', x: t.x, y: t.y, r: 0.15 }));
     const gls = new THREE.MeshStandardMaterial({ color: 0x9fb8c6, transparent: true, opacity: 0.32, roughness: 0.05, metalness: 0.2, side: THREE.DoubleSide }), sh = mergeGeometries([new THREE.BoxGeometry(5.2, 0.12, 1.9).translate(0, 2.55, 0.2), new THREE.BoxGeometry(0.09, 2.5, 0.09).translate(-2.45, 1.25, 1.0), new THREE.BoxGeometry(0.09, 2.5, 0.09).translate(2.45, 1.25, 1.0), new THREE.BoxGeometry(0.09, 2.5, 0.09).translate(-2.45, 1.25, -0.5), new THREE.BoxGeometry(0.09, 2.5, 0.09).translate(2.45, 1.25, -0.5), new THREE.BoxGeometry(3.4, 0.08, 0.42).translate(-0.3, 0.48, 0.7), new THREE.BoxGeometry(0.07, 0.45, 0.35).translate(-1.7, 0.22, 0.7), new THREE.BoxGeometry(0.07, 0.45, 0.35).translate(1.1, 0.22, 0.7), new THREE.CylinderGeometry(0.04, 0.04, 3.0, 6).translate(3.4, 1.5, -0.6), new THREE.BoxGeometry(0.06, 0.6, 0.6).translate(3.4, 2.9, -0.6)]);
     tiled(this.group, sh, new THREE.MeshStandardMaterial({ color: 0x2f6fa8, roughness: 0.45, metalness: 0.3 }), stops, set, { lod: 420, lodList: this.lodD }); tiled(this.group, mergeGeometries([new THREE.PlaneGeometry(4.9, 2.1).translate(0, 1.4, 1.0), new THREE.PlaneGeometry(1.4, 2.1).rotateY(Math.PI / 2).translate(-2.45, 1.4, 0.25)]), gls, stops, set, { shadow: false, lod: 300, lodList: this.lodD });
     stops.forEach(t => this.addCollider({ t: 'b', x: t.x - Math.sin(t.a) * -0.9, y: t.y + Math.cos(t.a) * -0.9, hx: 2.5, hz: 0.25, a: t.a })); this.streetStat = { signals: sig.length, stops: stops.length, crossings: zeb.i.length / 6 };
@@ -624,6 +634,7 @@ const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alph
       }
       if (items.length > 1400) break;
     }
+    for (const q of this.district.parks) if (!this.onStreet(q.p[0], q.p[1], 1)) items.push({ x: q.p[0], y: q.p[1], a: q.a, c: [0xd9dde2, 0x1b1d22, 0x6d7278, 0xf2f2f0, 0x7a1a1a, 0x22344f, 0xb8b2a4][Math.floor(rnd() * 7)] });
     const carG = ST.parkedCarGeometry();
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.45, roughness: 0.32 });
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), col = new THREE.Color();
@@ -712,7 +723,7 @@ const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alph
     this.night = n;
     if (this.facade) this.facade.userData.night.value = n ? 1 : 0;
     if (this.lampMat) this.lampMat.emissiveIntensity = n ? 4.5 : 0;
-    if (this.poolMat) { this.poolMat.visible = n; }
+    if (this.poolMat) { this.poolMat.visible = n; } this.district?.setNight(n);
     if (this.jetMat) this.jetMat.emissiveIntensity = n ? 1.2 : 0;
     for (const m of this.signs || []) m.emissiveIntensity = n ? 2.2 : 0.4;
     const M = landmarkMaterials();
@@ -728,6 +739,7 @@ const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alph
     if (this.crownMat) this.crownMat.userData.time.value = t;
     if (car) for (const L of [this.lodT, this.lodP]) if (L) { const k = Math.max(0.55, this.lodK || 1); for (const l of L) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r * k; }
     if (car && this.lodD) { const k = this.lodK || 1; for (const l of this.lodD) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r * k; }
+    if (this.district) this.district.update(t);
     if (this.sigM) { const c = t % 44, st = [c < 18 ? 'g' : c < 21 ? 'y' : 'r', c < 22 ? 'r' : c < 40 ? 'g' : c < 43 ? 'y' : 'r']; for (const [g, k, m] of this.sigM) m.emissiveIntensity = st[g] === k ? (this.night ? 2.2 : 3.2) : 0; }
     if (this.marker.visible) this.marker.material.opacity = 0.16 + Math.sin(t * 3) * 0.06;
   }

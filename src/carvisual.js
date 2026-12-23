@@ -616,6 +616,7 @@ export class CarVisual {
     else if (fling) { this.root.parent.attach(b.g); b.fly = { v: new THREE.Vector3(fling.x, 2.2 + Math.random(), fling.z), w: new THREE.Vector3(Math.random() - 0.5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2), t: 0, c: new THREE.Box3().setFromObject(b.g).getCenter(new THREE.Vector3()) }; }
     else b.g.visible = false;
   }
+  kick(i, a) { const S = this.sus = this.sus || { h: 0, v: 0, hop: [0, 0, 0, 0] }; S.v += a * 0.55; S.hop[i] = Math.max(S.hop[i], 0.05 + a * 0.06); this.dp -= (i < 2 ? 1 : -1) * a * 0.16; this.dr += (i % 2 ? -1 : 1) * a * 0.22; }
   updateDebris(dt) {
     if (this.bumpers) for (const b of Object.values(this.bumpers)) { const f = b.fly; if (!f) continue; f.t += dt; if (f.t > 25) { b.g.visible = false; b.fly = null; continue; }
       if (f.c.y > 0.16 || f.v.y > 0) { f.v.y -= 9.81 * dt; } else { f.v.y = Math.abs(f.v.y) > 1 ? -f.v.y * 0.25 : 0; f.v.x *= Math.exp(-3 * dt); f.v.z *= Math.exp(-3 * dt); f.w.multiplyScalar(Math.exp(-4 * dt)); }
@@ -683,6 +684,8 @@ export class CarVisual {
       }
     }
     const P = this.parts;
+    // kerb hits: the body rides up on its springs, the wheel itself hops
+    if (dt > 0) { const S = this.sus = this.sus || { h: 0, v: 0, hop: [0, 0, 0, 0] }; const w2 = (2 * Math.PI * 1.7) ** 2; for (let k = 0; k < 4; k++) { const h = dt / 4; S.v += (-w2 * S.h - 7.0 * S.v) * h; S.h += S.v * h; } S.h = Math.max(-0.05, Math.min(0.12, S.h)); for (let i = 0; i < 4; i++) S.hop[i] *= Math.exp(-dt * 11); if (P.Body) { if (P.Body.userData.y0 === undefined) P.Body.userData.y0 = P.Body.position.y; P.Body.position.y = P.Body.userData.y0 + S.h; } ['FL', 'FR', 'RL', 'RR'].forEach((k, i) => { const w = P[`Wheel_${k}_steer`] || P[`Wheel_${k}_spin`]; if (!w) return; if (w.userData.y0 === undefined) w.userData.y0 = w.position.y; w.position.y = w.userData.y0 + S.hop[i] - (car.flat[i] ? 0.035 : 0); }); }
     if (P.Body) P.Body.rotation.set(this.roll, 0, -this.pitch);
     ['FL', 'FR', 'RL', 'RR'].forEach((k, i) => {
       const st = P[`Wheel_${k}_steer`], spn = P[`Wheel_${k}_spin`];

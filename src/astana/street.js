@@ -33,7 +33,7 @@ export function treeGeometry(rnd, { h = 7, r = 1.9, ry = 2.4, cards = 22, size =
 }
 export function spruceGeometry(far) {
   const parts = [noUv(col(new THREE.CylinderGeometry(0.09, 0.14, 1.2, 6).translate(0, 0.6, 0), [0.42, 0.34, 0.28]))];
-  for (let k = 0; k < 7; k += far ? 2 : 1) { const t = k / 6, r = 1.75 * (1 - t * 0.86), hh = 1.75 - t * 0.5, y = 0.8 + k * 0.95, g = new THREE.ConeGeometry(r, far ? hh * 1.5 : hh, far ? 6 : 14, 1, true).translate(0, y + hh / 2, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const rr = Math.hypot(p.getX(i), p.getZ(i)); if (rr > r * 0.9) { const j = i % 2 ? 0.80 : 1.06; p.setX(i, p.getX(i) * j); p.setZ(i, p.getZ(i) * j); p.setY(i, p.getY(i) - (i % 2 ? -0.12 : 0.18)); } } g.computeVertexNormals(); parts.push(noUv(col(g, (P, i) => { const rr = Math.hypot(P.getX(i), P.getZ(i)) / r, s = 0.45 + 0.65 * rr; return [0.20 * s, 0.33 * s, 0.24 * s]; }))); }
+  for (let k = 0; k < 7; k += far ? 2 : 1) { const t = k / 6, r = 1.75 * (1 - t * 0.86), hh = 1.75 - t * 0.5, y = 0.8 + k * 0.95, g = new THREE.ConeGeometry(r, far ? hh * 1.5 : hh, far ? 6 : 14, 1, true).translate(0, y + hh / 2, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const rr = Math.hypot(p.getX(i), p.getZ(i)); if (rr > r * 0.9) { const j = i % 2 ? 0.80 : 1.06; p.setX(i, p.getX(i) * j); p.setZ(i, p.getZ(i) * j); p.setY(i, p.getY(i) - (i % 2 ? -0.12 : 0.18)); } } g.computeVertexNormals(); parts.push(noUv(col(g, (P, i) => { const rr = Math.hypot(P.getX(i), P.getZ(i)) / r, s = 0.45 + 0.65 * rr; return [0.105 * s, 0.185 * s, 0.085 * s]; }))); }
   return mergeGeometries(parts, false);
 }
 // low-poly saloon in one draw: vertex colour black for glass / tyres, white for paint (tinted per instance)

@@ -61,6 +61,8 @@ export const ROADS = [
 
 // parks and plazas: polygons (paving vs grass)
 export const PARKS = [
+  // botanical garden between Kabanbai batyr, Orynbor, Turkistan and Bukar zhyrau
+  [[-1385, -1150], [-440, -1362], [-600, -2062], [-1535, -1855]],
   // Presidential park around the Pyramid (right bank)
   [[1900, 150], [2470, 230], [2400, 520], [2050, 600], [1850, 420]],
   // Independence square, the Pyramid's park and the mosque grounds (right bank)

@@ -313,20 +313,12 @@ export function buildKazakhEli() {
 // 80 m glass sphere, 100 m tall, with the ring of exhibition pavilions
 export function buildNurAlem() {
   const k = new Kit();
-  k.cyl(120, 120, 0.3, 'paving', 0, 0, 0, 72);
+  k.cyl(58, 60, 0.3, 'paving', 0, 0, 0, 72);
   k.cyl(46, 48, 6, 'darkGlass', 0, 0, 0, 64).cyl(48.5, 48.5, 0.6, 'steelWhite', 0, 6, 0, 64);
   k.cyl(24, 26, 16, 'darkGlass', 0, 6, 0, 48);
   k.add(new THREE.SphereGeometry(40, 72, 48), 'sphere', 0, 60, 0);
   // wind turbines on top
   for (const s of [-1, 1]) { k.cyl(0.6, 0.6, 6, 'steelWhite', s * 4, 99, 0, 8); k.add(new THREE.TorusGeometry(2.2, 0.15, 6, 20), 'steelWhite', s * 4, 104, 0); }
-  // ring of curved pavilions
-  for (let i = 0; i < 7; i++) {
-    const a0 = i / 7 * Math.PI * 2 + 0.2, a1 = a0 + Math.PI * 2 / 7 - 0.28;
-    const s = new THREE.Shape(); const R0 = 150, R1 = 190;
-    s.absarc(0, 0, R1, a0, a1, false); s.absarc(0, 0, R0, a1, a0, true); s.closePath();
-    const g = extrude(s, 16 + (i % 3) * 4); g.rotateX(-Math.PI / 2); planarUV(g, 1 / 8, 1 / 16); k.add(g, 'blueGlass', 0, 0, 0);
-    for (let j = 0; j <= 4; j++) { const a = a0 + (a1 - a0) * j / 4; k.colC(Math.cos(a) * 170, -Math.sin(a) * 170, 21); }
-  }
   k.colC(0, 0, 48);
   const r = k.build(); r.glow = ['sphere']; return r;
 }

@@ -7,14 +7,14 @@ export class EngineAudio {
   // w210: M113 with a road exhaust; gt3: M159 6.2 dry-sump V8 with open race exhaust (harder edge, less burble, revs to 7500)
   static PROFILES = {
     w210: { mix: [0.55, 0.35, 0.12, 0.18], gain: 0.16, lp0: 260, lpT: 2200, lpR: 0.12, rpmN: 6000, intake: 0.05, wob: 0.12 },
-    gt3: { mix: [0.62, 0.2, 0.08, 0.34], gain: 0.22, lp0: 420, lpT: 3600, lpR: 0.18, rpmN: 7300, intake: 0.09, wob: 0.05 },
+    gt3: { whine: 0.05, mix: [0.62, 0.2, 0.08, 0.34], gain: 0.22, lp0: 420, lpT: 3600, lpR: 0.18, rpmN: 7300, intake: 0.09, wob: 0.05 },
     // ord = firings per crank revolution (cylinders / 2): V10 5, V8 4, V6 3, inline-4 2
     huracan: { ord: 5, mix: [0.66, 0.16, 0.05, 0.4], gain: 0.21, lp0: 480, lpT: 4200, lpR: 0.22, rpmN: 8300, intake: 0.11, wob: 0.03 },   // 5.2 V10 NA, even firing, screams to 8500
     camry: { ord: 2, mix: [0.5, 0.42, 0.1, 0.12], gain: 0.09, lp0: 220, lpT: 1500, lpR: 0.1, rpmN: 6500, intake: 0.06, wob: 0.02 },        // 2.5 inline-4, quiet sedan
-    tucson: { ord: 2, mix: [0.48, 0.4, 0.12, 0.1], gain: 0.085, lp0: 210, lpT: 1300, lpR: 0.09, rpmN: 6200, intake: 0.08, wob: 0.02 },     // 1.5 T-GDi inline-4, turbo hush
-    lc300: { ord: 3, mix: [0.56, 0.32, 0.14, 0.14], gain: 0.13, lp0: 240, lpT: 1800, lpR: 0.1, rpmN: 5600, intake: 0.07, wob: 0.06 },      // 3.5 twin-turbo V6
-    x7: { ord: 4, mix: [0.6, 0.3, 0.12, 0.16], gain: 0.13, lp0: 260, lpT: 2200, lpR: 0.12, rpmN: 6000, intake: 0.07, wob: 0.06 },     // 4.4 V8 twin-turbo with sport exhaust
-    maybach: { ord: 4, mix: [0.52, 0.36, 0.14, 0.1], gain: 0.075, lp0: 200, lpT: 1200, lpR: 0.08, rpmN: 6000, intake: 0.03, wob: 0.05 },   // biturbo V8 behind double glazing
+    tucson: { turbo: 0.55, ord: 2, mix: [0.48, 0.4, 0.12, 0.1], gain: 0.085, lp0: 210, lpT: 1300, lpR: 0.09, rpmN: 6200, intake: 0.08, wob: 0.02 },     // 1.5 T-GDi inline-4, turbo hush
+    lc300: { turbo: 0.7, ord: 3, mix: [0.56, 0.32, 0.14, 0.14], gain: 0.13, lp0: 240, lpT: 1800, lpR: 0.1, rpmN: 5600, intake: 0.07, wob: 0.06 },      // 3.5 twin-turbo V6
+    x7: { turbo: 0.55, ord: 4, mix: [0.6, 0.3, 0.12, 0.16], gain: 0.13, lp0: 260, lpT: 2200, lpR: 0.12, rpmN: 6000, intake: 0.07, wob: 0.06 },     // 4.4 V8 twin-turbo with sport exhaust
+    maybach: { turbo: 0.25, ord: 4, mix: [0.52, 0.36, 0.14, 0.1], gain: 0.075, lp0: 200, lpT: 1200, lpR: 0.08, rpmN: 6000, intake: 0.03, wob: 0.05 },   // biturbo V8 behind double glazing
   };
   setProfile(id) {
     this.prof = EngineAudio.PROFILES[id] || EngineAudio.PROFILES.w210;
@@ -23,7 +23,7 @@ export class EngineAudio {
   }
   // exhaust loops for this engine; the Huracan keeps its own voice
   loadLoops() {
-    const id = Object.keys(EngineAudio.PROFILES).find(k => EngineAudio.PROFILES[k] === this.prof), X = { w210: { cyl: 8, pipe: [2.55, 2.95], bright: 0.42, gain: 1.0 }, gt3: { cyl: 8, pipe: [1.5, 1.7], bright: 0.85, gain: 1.25 }, x7: { cyl: 8, pipe: [2.6, 2.7], bright: 0.4, gain: 0.8 }, maybach: { cyl: 8, pipe: [3.2, 3.5], bright: 0.15, gain: 0.45 }, lc300: { cyl: 6, pipe: [2.9, 3.0], bright: 0.3, gain: 0.7 }, camry: { cyl: 4, pipe: [3.1, 3.1], bright: 0.2, gain: 0.5 }, tucson: { cyl: 4, pipe: [2.9, 2.9], bright: 0.2, gain: 0.48 } }[id];
+    const id = Object.keys(EngineAudio.PROFILES).find(k => EngineAudio.PROFILES[k] === this.prof), X = { w210: { cyl: 8, pipe: [2.55, 2.95], bright: 0.42, gain: 1.0 }, gt3: { cyl: 8, pipe: [1.5, 1.7], bright: 0.85, gain: 1.25 }, x7: { cyl: 8, pipe: [2.6, 2.7], bright: 0.4, gain: 0.8 }, maybach: { cyl: 8, pipe: [3.2, 3.5], bright: 0.15, gain: 0.45 }, lc300: { cyl: 6, pipe: [2.9, 3.0], bright: 0.3, gain: 0.7 }, huracan: { cyl: 10, pipe: [1.45, 1.55], bright: 0.95, gain: 1.15 }, camry: { cyl: 4, pipe: [3.1, 3.1], bright: 0.2, gain: 0.5 }, tucson: { cyl: 4, pipe: [2.9, 2.9], bright: 0.2, gain: 0.48 } }[id];
     if (this.loopId === id) return; this.loopId = id; if (this.loops) for (const l of this.loops) { try { l.s.stop(); } catch (e) {} l.s.disconnect(); } this.loops = null; this.xcfg = X; if (!X) return;
     const c = this.ctx, rate = 32000; this.loops = BANDS.map((rpm, i) => { const r = renderLoop({ rpm, cyl: X.cyl, pipe: X.pipe, bright: X.bright, rate, cycles: rpm < 1000 ? 8 : 14, seed: 11 + i * 97 }), b = c.createBuffer(2, r.N, rate); b.getChannelData(0).set(r.L); b.getChannelData(1).set(r.R); const s = c.createBufferSource(); s.buffer = b; s.loop = true; const g = c.createGain(); g.gain.value = 0; s.connect(g); g.connect(this.exIn); s.start(0, Math.random() * r.N / rate); return { s, g, rpm }; });
   }
@@ -60,13 +60,31 @@ export class EngineAudio {
     this.wind = c.createGain(); this.wind.gain.value = 0; const bw = c.createBiquadFilter(); bw.type = 'lowpass'; bw.frequency.value = 450; noise().connect(bw); bw.connect(this.wind); this.wind.connect(this.master);
     this.squeal = c.createGain(); this.squeal.gain.value = 0; const bs = c.createBiquadFilter(); bs.type = 'bandpass'; bs.frequency.value = 1050; bs.Q.value = 9; noise().connect(bs); bs.connect(this.squeal); this.squeal.connect(this.master);
     this.squealF = bs;
+    // tyres on the surface, snow crunch, turbocharger, straight-cut gears, a knocking engine
+    const band = (type, fr, Q) => { const g = c.createGain(), f = c.createBiquadFilter(); g.gain.value = 0; f.type = type; f.frequency.value = fr; f.Q.value = Q; noise().connect(f); f.connect(g); g.connect(this.master); return { g, f }; }, tone = (type) => { const o = c.createOscillator(), g = c.createGain(); o.type = type; g.gain.value = 0; o.connect(g); g.connect(this.master); o.start(); return { o, g }; };
+    this.roll = band('lowpass', 220, 0.6); this.crunch = band('bandpass', 700, 0.7); this.hiss = band('bandpass', 2600, 1.2); this.wh = tone('sine'); this.gearT = tone('triangle'); this.knock = tone('square'); { const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = 1.5; this.knock.g.disconnect(); this.knock.g.connect(f); f.connect(this.master); } this.boost = 0;
     // horn: two detuned squares (W210 has a dual-tone horn)
     this.hornG = c.createGain(); this.hornG.gain.value = 0; const hf = c.createBiquadFilter(); hf.type = 'lowpass'; hf.frequency.value = 2200;
     for (const f of [415, 505]) { const o = c.createOscillator(); o.type = 'square'; o.frequency.value = f; o.connect(this.hornG); o.start(); }
     this.hornG.connect(hf); hf.connect(this.master);
     this.setProfile(Object.keys(EngineAudio.PROFILES).find(k => EngineAudio.PROFILES[k] === this.prof) || 'w210');
   }
-  update(rpm, thr, speed, slip) {
+  // a kerb under a tyre: thump of the carcass, rattle of the suspension
+  kerb(k) { if (!this.ctx) return; const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noiseBuf; f.type = 'lowpass'; f.frequency.value = 260 + 500 * k; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25 + 0.75 * k, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.13 + 0.1 * k); s.connect(f); f.connect(g); g.connect(this.master); s.start(t, Math.random()); s.stop(t + 0.3); this.blip(62 - 14 * k, 0.12 + 0.08 * k, 0.35 + 0.5 * k, 'sine'); if (k > 0.45) this.blip(310, 0.05, 0.10 * k, 'triangle'); }
+  // metal and glass
+  smash(k) { if (!this.ctx) return; const c = this.ctx, t = c.currentTime; for (const [fr, q, v, d] of [[180, 0.6, 1.0, 0.22], [1100, 1.4, 0.45, 0.16], [4200, 2.5, 0.22, 0.34]]) { const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noiseBuf; f.type = 'bandpass'; f.frequency.value = fr; f.Q.value = q; g.gain.setValueAtTime(v * k, t); g.gain.exponentialRampToValueAtTime(0.0001, t + d); s.connect(f); f.connect(g); g.connect(this.master); s.start(t, Math.random() * 1.5); s.stop(t + d + 0.05); } if (k > 0.5) for (let i = 0; i < 7; i++) { const at = t + 0.05 + Math.random() * 0.5, o = c.createOscillator(), g = c.createGain(); o.frequency.value = 2400 + Math.random() * 3800; g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.035 * k, at + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.09); o.connect(g); g.connect(this.master); o.start(at); o.stop(at + 0.1); } }
+  far(dist) { if (!this.ctx) return; const v = 0.10 * Math.max(0, 1 - dist / 30); if (v > 0) for (const f of [392, 494]) { const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(), l = c.createBiquadFilter(); o.type = 'square'; o.frequency.value = f; l.type = 'lowpass'; l.frequency.value = 1600; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.02); g.gain.setValueAtTime(v, t + 0.45); g.gain.linearRampToValueAtTime(0, t + 0.5); o.connect(l); l.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.55); } }
+  extra(t, rpm, thr, speed, slip, x) {
+    const P = this.prof, cab = this.cabin ? 0.6 : 1, n = Math.min(1, rpm / P.rpmN), h = x.health ?? 1, mov = Math.min(1, speed / 28);
+    this.roll.g.gain.setTargetAtTime((x.grass ? 0.55 : x.snow ? 0.12 : 0.20) * mov * cab, t, 0.08); this.roll.f.frequency.setTargetAtTime((x.grass ? 130 : 170) + speed * 9, t, 0.1);
+    this.crunch.g.gain.setTargetAtTime(x.snow ? Math.min(0.30, 0.05 * Math.min(1, speed) + 0.012 * speed + 0.05 * Math.min(4, x.spin || 0)) * cab : x.grass ? 0.05 * mov : 0, t, 0.05); this.crunch.f.frequency.setTargetAtTime(x.snow ? 620 + 60 * speed : 420, t, 0.1);
+    if (P.turbo) { const want = thr * Math.max(0, Math.min(1, (rpm - 1300) / 2200)) * h; const was = this.boost; this.boost += (want - this.boost) * (want > this.boost ? 0.05 : 0.14); this.wh.o.frequency.setTargetAtTime(2600 + 6800 * this.boost, t, 0.04); this.wh.g.gain.setTargetAtTime(0.018 * P.turbo * this.boost * cab, t, 0.05); this.hiss.g.gain.setTargetAtTime(0.05 * P.turbo * this.boost * cab, t, 0.05); if (was > 0.55 && thr < 0.15 && !this.bov) { this.bov = true; const g = this.hiss.g.gain; g.cancelScheduledValues(t); g.setValueAtTime(0.22 * P.turbo * cab, t); g.exponentialRampToValueAtTime(0.001, t + 0.28); } if (thr > 0.4) this.bov = false; } else { this.wh.g.gain.setTargetAtTime(0, t, 0.1); this.hiss.g.gain.setTargetAtTime(0, t, 0.1); }
+    this.gearT.o.frequency.setTargetAtTime(x.reverse ? 240 + speed * 190 : 160 + speed * 46, t, 0.03); this.gearT.g.gain.setTargetAtTime(x.reverse ? 0.035 * Math.min(1, speed / 2) * cab : (P.whine || 0) * mov * (0.4 + 0.6 * thr), t, 0.05);
+    const bad = Math.max(0, 1 - h) + (x.misfire || 0) * 0.35; this.knock.o.frequency.setTargetAtTime(Math.max(5, rpm / 120), t, 0.02); this.knock.g.gain.setTargetAtTime(Math.min(0.5, bad * 0.55) * (0.5 + 0.5 * thr), t, 0.05);
+    if (this.loops) { const dip = x.shift ? 0.45 : 1; this.exG.gain.setTargetAtTime(this.xcfg.gain * (this.cabin ? 0.5 : 0.95) * (0.42 + 0.58 * thr) * (0.62 + 0.5 * n) * dip * (1 - 0.25 * bad), t, x.shift ? 0.015 : 0.05); if (bad > 0.05) this.exLP.frequency.setTargetAtTime((this.cabin ? 0.45 : 1) * (420 + (900 + 1500 * thr) * h), t, 0.05); }
+    if (x.flat && speed > 1) { this.flT = (this.flT || 0) + speed * 0.016; if (this.flT > 2.0) { this.flT = 0; this.blip(58, 0.09, 0.4, 'sine'); } }
+  }
+  update(rpm, thr, speed, slip, x = {}) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, f = Math.max(20, rpm / 60 * (this.prof.ord || 4));
     for (const s of this.oscs) s.o.frequency.setTargetAtTime(f * s.mult, t, 0.015);
@@ -81,7 +99,7 @@ export class EngineAudio {
     this.intake.gain.setTargetAtTime(Pp.intake * thr * (rpm / Pp.rpmN) ** 1.5, t, 0.05);
     this.wind.gain.setTargetAtTime(0.10 * Math.min(1.5, (speed / 45) ** 2), t, 0.1);
     this.squeal.gain.setTargetAtTime(0.10 * slip, t, 0.04);
-    this.squealF.frequency.setTargetAtTime(950 + 200 * Math.sin(t * 7), t, 0.05);
+    this.squealF.frequency.setTargetAtTime(950 + 200 * Math.sin(t * 7), t, 0.05); this.extra(t, rpm, thr, speed, slip, x);
   }
   blip(freq, dur, vol, type = 'square') {
     if (!this.ctx) return; const c = this.ctx, t = c.currentTime;

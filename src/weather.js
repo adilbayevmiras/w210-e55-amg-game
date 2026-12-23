@@ -48,7 +48,7 @@ export function weatherize(m) {
           #ifdef WX_TREE
             lie *= 0.22;
           #endif
-          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.72, 0.78, 0.87), vec3(0.90, 0.93, 0.97), 0.5 * b + 0.5 * f), lie); roughnessFactor = mix(roughnessFactor, 0.9, lie); metalnessFactor *= 1.0 - lie;
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.80, 0.82, 0.85), vec3(0.93, 0.935, 0.945), 0.5 * b + 0.5 * f), lie); roughnessFactor = mix(roughnessFactor, 0.9, lie); metalnessFactor *= 1.0 - lie;
         }
         #ifdef WX_TREE
           { float leaf = smoothstep(1.03, 1.15, diffuseColor.g / max(0.001, diffuseColor.r)), lum = dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2)); vec3 t = diffuseColor.rgb;
@@ -60,7 +60,7 @@ export function weatherize(m) {
         if (uSnow > 0.001) {
           float big = wxN(vWx.xz * 0.22), mid = wxN(vWx.xz * 1.3), fine = wxN(vWx.xz * 9.0);
           float cover = mix(1.0, smoothstep(0.22, 0.58, big * 0.45 + mid * 0.35 + wxN(vWx.xz * vec2(3.1, 3.7)) * 0.2) * 0.62 + 0.28, road) * up * uSnow;
-          vec3 sc = mix(vec3(0.76, 0.81, 0.88), vec3(0.93, 0.95, 0.98), 0.35 + 0.4 * mid + 0.25 * fine); sc *= mix(1.0, 0.78, road);
+          vec3 sc = mix(vec3(0.82, 0.835, 0.86), vec3(0.95, 0.953, 0.96), 0.35 + 0.4 * mid + 0.25 * fine); sc *= mix(1.0, 0.78, road);
           diffuseColor.rgb = mix(diffuseColor.rgb, sc, cover); roughnessFactor = mix(roughnessFactor, mix(0.93, 0.62, road), cover); metalnessFactor *= 1.0 - cover;
           float h = (mid * 0.16 + fine * 0.012 + big * 0.35) * cover * (1.0 - 0.75 * road);
           vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition); vec3 r1 = cross(dy, normal), r2 = cross(normal, dx); float det = dot(dx, r1);
@@ -85,6 +85,11 @@ export function weatherize(m) {
 }
 
 const noise1 = (x, y) => { const s = Math.sin(x * 0.61 + y * 0.37) + Math.sin(x * 0.23 - y * 0.71 + 1.7) + 0.6 * Math.sin(x * 1.7 + y * 1.3); return 0.5 + s / 5.2; };
+
+// a rut: two pressed ridges with the tread between them, 0.62 m long
+function rutGeometry() { const X = [[-0.30, 0, 0.0], [-0.21, 0.050, 0.01], [-0.150, 0.006, 0.05], [0.150, 0.006, 0.95], [0.21, 0.050, 0.99], [0.30, 0, 1]], P = [], U = [], I = []; for (const z of [-0.33, 0.33]) for (const [x, y, u] of X) { P.push(x, y, z); U.push(u, z > 0 ? 0 : 1); } for (let k = 0; k < 5; k++) I.push(k, k + 6, k + 1, k + 1, k + 6, k + 7); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); const q = g.toNonIndexed(); q.computeVertexNormals(); return q; }
+// a lumpy drift, 1 m across and 0.34 m high at full size
+function heapGeometry() { const g = new THREE.SphereGeometry(0.62, 18, 9, 0, Math.PI * 2, 0, Math.PI / 2), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), k = 1 + 0.16 * Math.sin(x * 9 + z * 5) + 0.12 * Math.sin(z * 13 - x * 4); P.setXYZ(i, x * (1 + 0.1 * Math.sin(z * 8)), y * 0.52 * k - 0.01, z); } g.computeVertexNormals(); return g; }
 
 export class Weather {
   constructor(scene) {
@@ -113,11 +118,21 @@ export class Weather {
     for (let y = -32; y < 160; y += 16) { g.beginPath(); g.moveTo(5, y + 14); g.lineTo(28, y); g.moveTo(59, y + 14); g.lineTo(36, y); g.stroke(); }
     g.fillStyle = 'rgba(38,48,64,0.7)'; g.fillRect(20, 0, 4, 128); g.fillRect(40, 0, 4, 128); g.fillStyle = 'rgba(245,249,255,0.9)'; g.fillRect(0, 0, 4, 128); g.fillRect(60, 0, 4, 128);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-    this.TN = 5000; this.ti = 0; this.tracks = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.27, 0.62).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), this.TN);
+    this.TN = 14000; this.ti = 0; this.tracks = new THREE.InstancedMesh(rutGeometry(), new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }), this.TN);
+    this.HN = 420; this.hi = 0; this.heaps = []; this.heapM = new THREE.InstancedMesh(heapGeometry(), new THREE.MeshStandardMaterial({ color: 0xe9eef4, roughness: 0.95, flatShading: false }), this.HN); this.heapM.userData.own = true; this.digM = new THREE.InstancedMesh(new THREE.CircleGeometry(0.36, 14).rotateX(-Math.PI / 2).scale(1.35, 1, 0.62), new THREE.MeshStandardMaterial({ color: 0x4c5046, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -9 }), 90); this.di = 0; for (const o of [this.heapM, this.digM]) { o.count = 0; o.frustumCulled = false; o.receiveShadow = true; o.material.userData.wx = true; scene.add(o); } this.heapM.castShadow = true;
     this.tracks.frustumCulled = false; this.tracks.renderOrder = 2; this.tracks.receiveShadow = true; scene.add(this.tracks); this.clearTracks();
     this.banks = null; this.m4 = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.v = new THREE.Vector3(); this.s1 = new THREE.Vector3(1, 1, 1); this.Y = new THREE.Vector3(0, 1, 0);
   }
-  clearTracks() { const m = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < this.TN; i++) this.tracks.setMatrixAt(i, m); this.tracks.instanceMatrix.needsUpdate = true; }
+  // snow thrown back by a spinning wheel piles up behind it and stays there; the wheel digs down to the ground
+  throwSnow(e, i, wx, wy, yaw, spin, dir, dt) {
+    const bx = wx - Math.cos(yaw) * dir * 0.95, by = wy - Math.sin(yaw) * dir * 0.95; let h = this.heaps.find(q => Math.hypot(q.x - bx, q.y - by) < 0.55);
+    if (!h) { h = { x: bx, y: by, s: 0.12, a: yaw + (Math.random() - 0.5), i: this.hi }; this.hi = (this.hi + 1) % this.HN; this.heaps[h.i] = h; this.heapM.count = Math.min(this.HN, Math.max(this.heapM.count, h.i + 1)); }
+    h.s = Math.min(1, h.s + dt * 0.16 * Math.min(2, spin / 5)); this.q.setFromAxisAngle(this.Y, h.a); this.v.set(h.x, 0, -h.y); this.m4.compose(this.v, this.q, new THREE.Vector3(0.45 + h.s * 0.55, h.s, 0.42 + h.s * 0.5)); this.heapM.setMatrixAt(h.i, this.m4); this.heapM.instanceMatrix.needsUpdate = true;
+    e.dg = e.dg || [null, null, null, null]; const g = e.dg[i]; if (!g || Math.hypot(g.x - wx, g.y - wy) > 0.5) { e.dg[i] = { x: wx, y: wy, s: 0.3, k: this.di }; this.di = (this.di + 1) % 90; this.digM.count = Math.min(90, Math.max(this.digM.count, e.dg[i].k + 1)); } else g.s = Math.min(1, g.s + dt * 0.5);
+    { const g2 = e.dg[i]; this.q.setFromAxisAngle(this.Y, yaw); this.v.set(g2.x, 0.062, -g2.y); this.m4.compose(this.v, this.q, new THREE.Vector3(g2.s, 1, g2.s)); this.digM.setMatrixAt(g2.k, this.m4); this.digM.instanceMatrix.needsUpdate = true; }
+  }
+  heapAt(x, y) { let d = 0; for (const h of this.heaps) if (h) { const r = Math.hypot(h.x - x, h.y - y); if (r < 0.62) d = Math.max(d, h.s * 0.10 * (1 - r / 0.62)); } return d; }
+  clearTracks() { this.heaps = []; this.hi = this.di = 0; if (this.heapM) this.heapM.count = this.digM.count = 0; const m = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < this.TN; i++) this.tracks.setMatrixAt(i, m); this.tracks.instanceMatrix.needsUpdate = true; }
   get env() { return this._env; }
   set(id) { this.id = WEATHER[id] ? id : 'clear'; this._env = Object.assign({}, ENV[this.id], { temp: WEATHER[this.id].temp }); this._env.base = ENV[this.id]; this.k = 0; this.clearTracks(); if (this.id === 'clear') this._env = ENV.clear; ENV.clear.temp = WEATHER.clear.temp; }
   // after a map is built: patch its materials and (city) lay the banks
@@ -137,7 +152,7 @@ export class Weather {
   bankH(d, x, y) { if (d < 0.15 || d > 3.0) return 0; const u = (d - 0.15) / 2.85; return Math.pow(Math.sin(Math.PI * Math.pow(u, 0.72)), 1.2) * (0.20 + 0.22 * noise1(x, y)); }
   // loose snow under a wheel, m
   depthAt(x, y, mu) {
-    if (this.id !== 'snow') return 0; const T = this.track;
+    if (this.id !== 'snow') return 0; const T = this.track; if (this.heaps.length) { const h = this.heapAt(x, y); if (h > 0.02) return h + (mu < 0.9 ? 0.12 : 0.02); }
     if (!T.city) return mu < 0.9 ? 0.15 + 0.09 * noise1(x * 0.4, y * 0.4) : 0.012;
     const d = this.edge(x, y); if (d < 0.15) return 0.012; if (d < 3.0) return Math.max(0.05, this.bankH(d, x, y)); return mu < 0.9 ? 0.13 + 0.11 * noise1(x * 0.4, y * 0.4) : 0.06;
   }
@@ -175,7 +190,7 @@ export class Weather {
       o.visible = on; if (!on) continue; const u = o.material.uniforms; u.uT.value = this.t; u.uCam.value.copy(cam); u.uRel.value.copy(vel); u.uNear.value = interior ? 2.6 : 0.8; u.uO.value = op; u.uPx.value = px; u.uCol.value.setHex(night ? 0x8a94a4 : id === 'rain' ? 0xc4d0dc : 0xffffff);
       o.geometry.setDrawRange(0, (low ? 2500 : 9000) * (o === this.rain ? 2 : 1));
     }
-    this.tracks.visible = id === 'snow'; if (this.banks) { this.banks.visible = id === 'snow'; for (const m of this.banks.children) { const c = m.userData.c.center; m.visible = Math.hypot(c.x - cam.x, c.z - cam.z) < (low ? 450 : 900); } }
+    this.tracks.visible = this.heapM.visible = this.digM.visible = id === 'snow'; { const c = this.heapM.material.color; c.setHex(night ? 0xb9c4d2 : 0xe9eef4); } if (this.banks) { this.banks.visible = id === 'snow'; for (const m of this.banks.children) { const c = m.userData.c.center; m.visible = Math.hypot(c.x - cam.x, c.z - cam.z) < (low ? 450 : 900); } }
   }
 }
 export const wxUniforms = U;

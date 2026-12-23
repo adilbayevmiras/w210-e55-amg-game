@@ -158,7 +158,7 @@ export class Car {
     Object.assign(this, { x, y, yaw, vx: 0, vy: 0, r: 0, w: [0, 0, 0, 0], wang: [0, 0, 0, 0], rpm: this.spec.idle, gear: 1, clutch: 0, shiftT: 0, shiftTo: 1,
       ax: 0, ay: 0, tcCut: 0, tcInt: 0, lockup: false, absActive: false, upTimer: 0, reverse: false, esp: true, espActive: false,
       steer: 0, kap: [0, 0, 0, 0], alpha: [0, 0, 0, 0], fz: [0, 0, 0, 0], surfaceMu: [1, 1, 1, 1], odo: 0,
-      tT: [22, 22, 22, 22], lineLock: false, misfire: 0, mfP: 0, aRel: [0, 0, 0, 0], depth: [0, 0, 0, 0], dig: [0, 0, 0, 0], stuck: 0, snowRes: 0 });
+      tT: [22, 22, 22, 22], lineLock: false, misfire: 0, mfP: 0, aRel: [0, 0, 0, 0], depth: [0, 0, 0, 0], dig: [0, 0, 0, 0], stuck: 0, snowRes: 0, pit: [null, null, null, null], packed: 0, flat: this.flat || [0, 0, 0, 0], engK: this.engK ?? 1 });
   }
   get speed() { return Math.hypot(this.vx, this.vy); }
   ratio() { const S = this.spec; return (this.reverse ? -S.rev : S.gears[this.gear - 1]) * this.tune.final; }
@@ -180,7 +180,7 @@ export class Car {
     this.fz = fz;
     const pos = [[A_F, S.trackF / 2], [A_F, -S.trackF / 2], [-B_R, S.trackR / 2], [-B_R, -S.trackR / 2]];
     const delta = [steer, steer, 0, 0], rad = [S.rf, S.rf, S.rr, S.rr];
-    const E = this.env; let Fx = 0, Fy = 0, Mz = 0, snowR = 0; const fxt = [0, 0, 0, 0];
+    const E = this.env, cyw = Math.cos(this.yaw), syw = Math.sin(this.yaw); let Fx = 0, Fy = 0, Mz = 0, snowR = 0; const fxt = [0, 0, 0, 0];
     for (let i = 0; i < 4; i++) {
       const [px, py] = pos[i];
       const vwx = this.vx - this.r * py, vwy = this.vy + this.r * px;
@@ -198,14 +198,21 @@ export class Car {
         if (E.aqua && v > 22) wmu *= 1 - Math.min(0.4, (v - 22) * 0.02) * (i < 2 ? 1 : 0.85);              // aquaplaning above ~80 km/h, front first
         // spinning a wheel in loose snow digs it in and polishes the bottom; rolling on slowly climbs back out
         const d = this.depth[i];
-        if (d > 0.02 && Math.abs(this.w[i] * rad[i] - vl) > 1.2 && v < 3) this.dig[i] = Math.min(1, this.dig[i] + dt * 0.45);
+        if (d > 0.02 && Math.abs(this.w[i] * rad[i] - vl) > 1.2 && v < 3) this.dig[i] = Math.min(1, this.dig[i] + dt * 0.35);
         else this.dig[i] = Math.max(0, this.dig[i] - dt * (0.12 + v * 0.5));
-        wmu *= 1 - 0.3 * this.dig[i];
-        const h = d * (1 + 0.8 * this.dig[i]), over = Math.max(0, h - S.clr);                             // plough: tyres push snow, then the belly rides on it
+        wmu *= 1 - 0.3 * this.dig[i] * (this.pit[i] ? Math.max(0, 1 - 0.14 * this.pit[i].n) : 1);
+        const P0 = this.pit[i], h = d * (P0 ? Math.max(0.30, 1 - 0.11 * P0.n) : 1) * (1 + (E.snow ? 0.18 : 0.8) * this.dig[i]), over = Math.max(0, h - S.clr);                             // plough: tyres push snow, then the belly rides on it
         snowR += fz[i] * (0.32 * h + 1.5 * over);
+        // a spinning wheel melts and throws out a hole under itself: its walls hold the car like a small valley. Full throttle only deepens it;
+        // rolling back and forth gathers speed for the climb and packs the walls down
+        if (E.snow) {
+          const wx = this.x + px * cyw - py * syw, wy = this.y + px * syw + py * cyw, spin = Math.abs(this.w[i] * rad[i] - vl); let P = this.pit[i];
+          if (!P && d > 0.05 && spin > 1.6 && v < 1.6) P = this.pit[i] = { x: wx, y: wy, d: 0, n: this.packed, far: 0, s: 0 };
+          if (P) { const dx = (wx - P.x) * cyw + (wy - P.y) * syw, LP = 0.44; if (Math.abs(dx) > LP || Math.hypot(wx - P.x, wy - P.y) > 0.8) { this.packed = Math.max(this.packed, P.n - 1); this.pit[i] = null; } else { if (P.s && dx * P.s < P.far * 0 - 0.02) { if (P.far > 0.035) P.n += 1.4; P.s = 0; P.far = 0; } if (!P.s && Math.abs(dx) > 0.02) P.s = Math.sign(dx); P.far = Math.max(P.far, Math.abs(dx)); const deep = Math.max(0.035, 0.115 * (1 - 0.075 * P.n)); if (P.d > deep) P.d = Math.max(deep, P.d - dt * 0.05); if (spin > 1.6 && v < 0.6) P.d = Math.min(deep, P.d + dt * 0.040 * Math.min(1.6, spin / 4) * Math.min(1.3, d / 0.12)); else if (Math.abs(vl) > 0.35) P.d = Math.max(0, P.d - dt * 0.010); Fx -= fz[i] * 2 * P.d * dx / (LP * LP); } }
+        }
       }
       if (S.slide && (E.id === 'clear' || E.aqua)) wmu *= tyreGrip(this.tT[i]);
-      let [fxl, fyl] = tyre(kappa, alpha, fz[i], this.surfaceMu[i] * wmu * (i < 2 ? T.gripF : T.gripR), S, soft);
+      let [fxl, fyl] = tyre(kappa, alpha, fz[i], this.surfaceMu[i] * wmu * (1 - 0.38 * this.flat[i]) * (i < 2 ? T.gripF : T.gripR), S, soft); if (this.flat[i] && v > 0.3) { Fx -= Math.sign(vl) * 0.045 * fz[i]; Mz += Math.sign(vl) * py * 0.045 * fz[i]; }
       if (v < 0.5) fyl *= v / 0.5;
       fxt[i] = fxl;
       { const amb = E.temp ?? 22, P = Math.abs(fxl * (this.w[i] * rad[i] - vl)) + Math.abs(fyl * vt) + 0.012 * fz[i] * Math.abs(vl); this.tT[i] += dt * (P * 1.15e-4 * (E.snow || E.aqua ? 0.4 : 1) - (this.tT[i] - amb) * (0.010 + 0.0011 * v)); }   // sliding friction heats the tread, air cools it
@@ -218,6 +225,7 @@ export class Car {
     Fx -= drag + roll;
     this.snowRes = snowR / (M * G);
     if (snowR > 0) { const sv = Math.max(v, 0.12), q = snowR * Math.min(1, v / 0.12) / sv; Fx -= q * this.vx; Fy -= q * this.vy; Mz -= snowR * 0.6 * Math.max(-1, Math.min(1, this.r * 4)); }
+    if (v > 2.5) this.packed = Math.max(0, this.packed - dt * 2);   // out of the hole: fresh snow again
     this.stuck = snowR > 0 && throttle > 0.3 && v < 0.7 ? Math.min(3, this.stuck + dt) : Math.max(0, this.stuck - dt * 2);
     // drivetrain
     const shifting = this.shiftT > 0;
@@ -250,7 +258,7 @@ export class Car {
     }
     let thr = throttle * (1 - this.tcCut);
     if (shifting) thr *= S.shiftCut ?? (S.trans === 'seq' ? 0.0 : 0.45);   // sequential: ignition cut; dual clutch: almost seamless
-    let te = engineTorque(this.rpm, thr, S); if (te > 0) te *= T.power * (S.dmgPower ?? 1);
+    let te = engineTorque(this.rpm, thr, S); if (te > 0) te *= T.power * (S.dmgPower ?? 1) * this.engK;
     if (this.misfire > 0) { this.mfP += dt * this.rpm / 120; const dead = this.mfP % 1 < 0.25; te -= dead ? this.misfire * (Math.max(0, te) * 0.75 + 45) : 0; }   // two of eight cylinders skip: torque drops out in pulses and the idle hunts
     const rtAbs = Math.max(0, rpmT);   // rolling the wrong way for the selected gear (after a spin) must not drive the wheels: the converter just slips
     let tAxle;
@@ -261,7 +269,7 @@ export class Car {
       if (slip) {
         const target = S.idle + (S.launchRpm - S.idle) * Math.min(1, throttle * 1.2);
         this.rpm += (target - this.rpm) * Math.min(1, dt * 12); this.clutch = Math.min(1, rtAbs / S.launchRpm);
-        te = engineTorque(this.rpm, thr, S) * T.power;               // a slipping clutch passes the engine's torque
+        te = engineTorque(this.rpm, thr, S) * T.power * this.engK;               // a slipping clutch passes the engine's torque
       } else if (rtAbs < S.idle * 0.9 && throttle <= 0.05) { this.rpm += (S.idle - this.rpm) * Math.min(1, dt * 6); te = 0; this.clutch = 0; }   // clutch open at rest
       else { this.rpm = Math.max(S.idle * 0.9, rtAbs); this.clutch = 1; }
       if (this.rpm > S.limit) te = Math.min(te, 0);

@@ -17,6 +17,15 @@ export const QUALITY = {
   low: { label: 'Телефон', pr: 2.0, shadow: 0, shadowBox: 20, bloom: 0, smaa: false, grade: false, low: true },   // phones: no shadows or post-processing, short draw distance, light LOD
 };
 
+// Film curve for every quality level. The stock one washes colours out towards white; this keeps the hue, warms the daylight a little
+// and leaves saturation where the eye expects it.
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 ACESFilmicToneMapping(', `vec3 filmC(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+vec3 ACESFilmicToneMapping(vec3 color) {
+  float day = 1.0 - smoothstep(0.8, 1.0, toneMappingExposure); color *= toneMappingExposure * mix(vec3(1.0), vec3(1.012, 1.0, 0.972), day);
+  float l = dot(color, vec3(0.2126, 0.7152, 0.0722)), hi = smoothstep(0.55, 2.2, l); color = max(vec3(0.0), mix(vec3(l), color, mix(1.12, 1.28, day) - 0.22 * hi));
+  color *= mix(1.0, mix(0.80, 1.0, smoothstep(0.0, 0.30, l)), day); float p = max(color.r, max(color.g, color.b)) + 1e-5; return mix(filmC(color), color * (filmC(vec3(p)).x / p), 0.5);
+}
+vec3 stockACES(`);
 // cinematic grade: slight contrast S-curve, warm highlights / cool shadows, vignette (runs before tone mapping, in linear HDR)
 const GradeShader = {
   uniforms: { tDiffuse: { value: null }, vignette: { value: 0.32 }, warm: { value: 1.0 }, night: { value: 0 } },
@@ -26,7 +35,7 @@ const GradeShader = {
     void main(){
       vec4 c = texture2D(tDiffuse, vUv);
       float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-      vec3 shadowTint = mix(vec3(0.96, 1.0, 1.06), vec3(0.9, 0.96, 1.12), night);
+      vec3 shadowTint = mix(vec3(0.99, 1.0, 1.015), vec3(0.9, 0.96, 1.12), night);
       vec3 hiTint = mix(vec3(1.05, 1.0, 0.94), vec3(1.0, 0.98, 0.95), night);
       float t = smoothstep(0.05, 1.2, l);
       c.rgb *= mix(shadowTint, hiTint, t * warm);
