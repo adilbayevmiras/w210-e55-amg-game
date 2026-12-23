@@ -10,11 +10,19 @@ export function leafTexture(rnd) {
   g.fillStyle = '#6d6257'; g.fillRect(200, 0, 56, 256); for (let k = 0; k < 240; k++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '40,34,30' : '150,140,126'},0.35)`; g.fillRect(200 + rnd() * 56, rnd() * 256, 1.5 + rnd() * 2, 8 + rnd() * 26); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
+// the same cards without leaves: a spray of bare twigs
+export function twigTexture(rnd) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.clearRect(0, 0, 256, 256); g.lineCap = 'round';
+  const br = (x, y, a, l, w) => { if (l < 9) return; const x1 = x + Math.cos(a) * l, y1 = y + Math.sin(a) * l; g.strokeStyle = `rgb(${84 + rnd() * 26 | 0},${72 + rnd() * 20 | 0},${62 + rnd() * 18 | 0})`; g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(x1, y1); g.stroke(); const n = 2 + (rnd() < 0.5 ? 1 : 0); for (let k = 0; k < n; k++) br(x1, y1, a + (k - (n - 1) / 2) * 0.62 + (rnd() - 0.5) * 0.35, l * (0.68 + rnd() * 0.16), Math.max(1.7, w * 0.72)); };
+  for (const a of [-1.57, -2.15, -0.95]) br(96, 236, a, 52, 5.5);
+  g.clearRect(192, 0, 64, 256); g.fillStyle = '#6d6257'; g.fillRect(200, 0, 56, 256); for (let k = 0; k < 240; k++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '40,34,30' : '150,140,126'},0.35)`; g.fillRect(200 + rnd() * 56, rnd() * 256, 1.5 + rnd() * 2, 8 + rnd() * 26); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
 // deciduous tree: tapering trunk, three limbs, ~20 leaf cards on an ellipsoid with normals pointing outwards (soft, round lighting)
 export function treeGeometry(rnd, { h = 7, r = 1.9, ry = 2.4, cards = 22, size = 2.3 } = {}) {
   const parts = [], cy = h - ry * 0.95, bark = g => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.80 + uv.getX(i) * 0.18, uv.getY(i)); return g; };
   parts.push(col(bark(new THREE.CylinderGeometry(0.05, 0.13, cy + 0.4, 7, 1, true).translate(0, (cy + 0.4) / 2, 0)), [1, 1, 1]));
-  for (let k = 0; k < 3; k++) { const a = k * 2.1 + rnd(), g = new THREE.CylinderGeometry(0.025, 0.065, 1.7, 5, 1, true).translate(0, 0.85, 0).rotateZ(0.7).rotateY(a).translate(0, cy - 0.9 + k * 0.25, 0); parts.push(col(bark(g), [0.95, 0.95, 0.95])); }
+  for (let k = 0; k < (cards < 12 ? 0 : 3); k++) { const a = k * 2.1 + rnd(), g = new THREE.CylinderGeometry(0.025, 0.065, 1.7, 5, 1, true).translate(0, 0.85, 0).rotateZ(0.7).rotateY(a).translate(0, cy - 0.9 + k * 0.25, 0); parts.push(col(bark(g), [0.95, 0.95, 0.95])); }
   for (let k = 0; k < cards; k++) {
     const u = 1 - 2 * (k + 0.5) / cards, a = k * 2.399963, s = Math.sqrt(1 - u * u), n = new THREE.Vector3(Math.cos(a) * s, u, Math.sin(a) * s), rr = 0.55 + rnd() * 0.32, p = new THREE.Vector3(n.x * r * rr, cy + n.y * ry * rr, n.z * r * rr), g = new THREE.PlaneGeometry(size, size * 1.15, 1, 1), uv = g.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.02 + uv.getX(i) * 0.70, uv.getY(i)); const q = new THREE.Quaternion().setFromEuler(new THREE.Euler((rnd() - 0.5) * 1.2, rnd() * 6.28, (rnd() - 0.5) * 1.2)); g.applyQuaternion(q); g.translate(p.x, p.y, p.z);
@@ -23,9 +31,9 @@ export function treeGeometry(rnd, { h = 7, r = 1.9, ry = 2.4, cards = 22, size =
   }
   return mergeGeometries(parts.map(g => (g.index ? g.toNonIndexed() : g)), false);
 }
-export function spruceGeometry() {
+export function spruceGeometry(far) {
   const parts = [noUv(col(new THREE.CylinderGeometry(0.09, 0.14, 1.2, 6).translate(0, 0.6, 0), [0.42, 0.34, 0.28]))];
-  for (let k = 0; k < 7; k++) { const t = k / 6, r = 1.75 * (1 - t * 0.86), hh = 1.75 - t * 0.5, y = 0.8 + k * 0.95, g = new THREE.ConeGeometry(r, hh, 14, 1, true).translate(0, y + hh / 2, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const rr = Math.hypot(p.getX(i), p.getZ(i)); if (rr > r * 0.9) { const j = i % 2 ? 0.80 : 1.06; p.setX(i, p.getX(i) * j); p.setZ(i, p.getZ(i) * j); p.setY(i, p.getY(i) - (i % 2 ? -0.12 : 0.18)); } } g.computeVertexNormals(); parts.push(noUv(col(g, (P, i) => { const rr = Math.hypot(P.getX(i), P.getZ(i)) / r, s = 0.45 + 0.65 * rr; return [0.20 * s, 0.33 * s, 0.24 * s]; }))); }
+  for (let k = 0; k < 7; k += far ? 2 : 1) { const t = k / 6, r = 1.75 * (1 - t * 0.86), hh = 1.75 - t * 0.5, y = 0.8 + k * 0.95, g = new THREE.ConeGeometry(r, far ? hh * 1.5 : hh, far ? 6 : 14, 1, true).translate(0, y + hh / 2, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const rr = Math.hypot(p.getX(i), p.getZ(i)); if (rr > r * 0.9) { const j = i % 2 ? 0.80 : 1.06; p.setX(i, p.getX(i) * j); p.setZ(i, p.getZ(i) * j); p.setY(i, p.getY(i) - (i % 2 ? -0.12 : 0.18)); } } g.computeVertexNormals(); parts.push(noUv(col(g, (P, i) => { const rr = Math.hypot(P.getX(i), P.getZ(i)) / r, s = 0.45 + 0.65 * rr; return [0.20 * s, 0.33 * s, 0.24 * s]; }))); }
   return mergeGeometries(parts, false);
 }
 // low-poly saloon in one draw: vertex colour black for glass / tyres, white for paint (tinted per instance)

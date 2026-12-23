@@ -469,18 +469,29 @@ export class AstanaTrack {
       if (!free(cx, cy, w, d, a)) continue;
       const z = this.heightAt(cx, cy); mark(cx, cy, w, d, a); boxes.push({ x: cx, y: cy, w, d, h: z.h * 0.7, a, glass: z.glass * 0.6 });
     }
-    // stepped tops on the taller towers
-    const extra = [];
-    for (const b of boxes) if (b.h > 70 && rnd() < 0.55) extra.push({ ...b, base: b.h, w: b.w * 0.7, d: b.d * 0.7, h: 8 + rnd() * 22, top: true });
-    this.boxes = boxes; const all = [...boxes, ...extra, ...this.realBoxes];
-    const geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-    const mat = facadeMaterial(); this.facade = mat;
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color(), Y = new THREE.Vector3(0, 1, 0);
-    const glassCols = [0x6f8fa6, 0x6a8f99, 0x8ba0ad, 0xa08d66, 0x5d7f99, 0x7e9c9a, 0x50667a], wallCols = [0xd9d2c4, 0xe2ddd2, 0xc4ad92, 0xcfc3b0, 0xb9bfc4, 0xd6c49c, 0xb5806a, 0xe6e3dc, 0xa67c62, 0xc9bca6, 0xd5d8d8, 0x9c5f4b];
-    all.forEach(b => { b.glassy = b.glass > 0.55; b.col = b.fix ? b.fix : b.glassy ? glassCols[Math.floor(rnd() * glassCols.length)] : wallCols[Math.floor(rnd() * wallCols.length)]; b.st = [rnd() * 100, b.glass, b.glassy ? 3.6 + rnd() * 0.6 : 2.9 + rnd() * 0.3, b.glassy ? 1.5 + rnd() * 0.8 : 2.4 + rnd() * 1.2]; if (!b.top) this.addCollider({ t: 'b', x: b.x, y: b.y, hx: b.w / 2, hz: b.d / 2, a: b.a }); });
-    this.lodB = [];
-    tiled(this.group, geo, mat, all, (im, i, b) => { q.setFromAxisAngle(Y, b.a); m4.compose(new THREE.Vector3(b.x, b.top ? b.base : 0, -b.y), q, new THREE.Vector3(b.w, b.h, b.d)); im.setMatrixAt(i, m4); im.setColorAt(i, col.setHex(b.col)); },
-      { lod: 1, lodList: this.lodB, perGeo: (g, list) => { const st = new Float32Array(list.length * 4); list.forEach((b, i) => st.set(b.st, i * 4)); g.setAttribute('aStyle', new THREE.InstancedBufferAttribute(st, 4)); } });
+    // no house may stand on a carriageway
+    { const S = 60, grid = new Map(); for (const p of this.roadPts) { const k = Math.floor(p.x / S) * 10007 + Math.floor(p.y / S); (grid.get(k) || grid.set(k, []).get(k)).push(p); }
+      const onRoad = b => { const c = Math.cos(b.a), s = Math.sin(b.a); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const p of grid.get((Math.floor(b.x / S) + i) * 10007 + Math.floor(b.y / S) + j) || []) { const m = this.roads[p.ri].w / 2 + 4.5, X = p.x - b.x, Y = p.y - b.y; if (Math.abs(X * c + Y * s) < b.w / 2 + m && Math.abs(-X * s + Y * c) < b.d / 2 + m) return true; } return false; };
+      for (let i = boxes.length - 1; i >= 0; i--) if (onRoad(boxes[i])) boxes.splice(i, 1); }
+    this.boxes = boxes; const solid = [...boxes, ...this.realBoxes], extra = [], riser = [], crown = [], seed = () => Math.floor(rnd() * 3200) / 32, pick = L => L[Math.floor(rnd() * L.length)];
+    const glassCols = [0x6f8fa6, 0x6a8f99, 0x8ba0ad, 0x9a8d70, 0x5d7f99, 0x7e9c9a, 0x50667a], wallCols = [0xd9d2c4, 0xe2ddd2, 0xc9b79c, 0xd6cbb8, 0xb9bfc4, 0xd9c9a4, 0xc49a84, 0xe6e3dc, 0xc9bca6, 0xd5d8d8], brickCols = [0xa5796a, 0x96695a, 0xb59377, 0xc4ae94, 0xcfc5b6, 0x86604f], stoneCols = [0xe4dccb, 0xdccfb6, 0xe8e5de];
+    for (const b of solid) {
+      const g = b.glass, h = b.h; b.kind = b.fix ? (g > 0.55 ? pick([6, 6, 7, 5]) : pick([8, 9, 4])) : g > 0.55 ? (h > 45 ? pick([5, 5, 6, 6, 7, 7, 8, 2]) : pick([4, 5, 6, 8, 9])) : g > 0.3 ? pick([2, 2, 3, 3, 1, 1, 0, 8, 4]) : pick([0, 0, 0, 1, 1, 3, 2]);
+      const K = b.kind; b.glassy = K > 4 && K < 8; b.col = b.fix || pick(b.glassy ? glassCols : K === 1 ? brickCols : K > 7 ? stoneCols : wallCols); if (b.fix && K < 8 && K > 4) b.glassy = true;
+      b.st = [seed(), K, K > 3 ? 3.5 + rnd() * 0.4 : 2.95 + rnd() * 0.2, K === 5 ? 3.4 : K > 3 ? 3.0 + rnd() * 0.6 : 3.1 + rnd() * 0.5]; this.addCollider({ t: 'b', x: b.x, y: b.y, hx: b.w / 2, hz: b.d / 2, a: b.a });
+      const at = (u, v) => { const c = Math.cos(b.a), s = Math.sin(b.a); return { x: b.x + u * c - v * s, y: b.y + u * s + v * c, a: b.a }; }, o = K === 9 ? 1.3 : b.glassy ? 0.24 : 0.6;
+      crown.push({ ...b, z: h - (K === 9 ? 0.7 : 0.35), s: [b.w + o, K === 9 ? 1.1 : b.glassy ? 0.9 : 0.75, b.d + o], cc: b.glassy ? 0x59626a : K === 1 ? 0xd9d3c8 : b.col }); if (K === 9 || K === 8) crown.push({ ...b, z: 3.9, s: [b.w + 0.5, 0.35, b.d + 0.5], cc: b.col });
+      // stacks of loggias standing out of the wall, a podium under the towers, a set-back top
+      if (K < 4 && h > 14 && b.w > 20) { const n = Math.min(3, Math.floor(b.w / 13)), bw = b.st[3]; for (const sd of [-1, 1]) for (let k = 0; k < n; k++) { const u = ((k + 0.5) / n - 0.5) * b.w; riser.push({ ...at(u, sd * b.d / 2), w: bw * (n < 2 ? 2 : 1), d: 1.9, h: h - 4.6, base: 4.0, col: b.col, st: [b.st[0] + k * 0.5, K < 2 ? 10 : 11, b.st[2] * (h - 4.6) / (h - 4.25), bw] }); } }
+      if (!b.fix && b.glassy && h > 48) extra.push({ ...at(0, 0), w: b.w + 7, d: b.d + 7, h: 8 + rnd() * 4.5, base: 0, col: pick(stoneCols), st: [seed(), pick([4, 8, 5]), 3.8, 3.4], pod: true });
+      if (!b.fix && h > 70 && rnd() < 0.6) { const t = { ...b, base: h, w: b.w * 0.72, d: b.d * 0.72, h: 8 + rnd() * 20, st: [...b.st] }; extra.push(t); crown.push({ ...t, z: h + t.h - 0.3, s: [t.w + 0.24, 0.8, t.d + 0.24], cc: 0x59626a }); }
+    }
+    for (const e of extra) if (e.pod) crown.push({ ...e, z: e.h - 0.35, s: [e.w + 0.4, 0.8, e.d + 0.4], cc: e.col });
+    const all = [...solid, ...extra], geo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), mat = facadeMaterial(); this.facade = mat;
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color(), Y = new THREE.Vector3(0, 1, 0); this.lodB = [];
+    const put = (im, i, b) => { q.setFromAxisAngle(Y, b.a); m4.compose(new THREE.Vector3(b.x, b.base || 0, -b.y), q, new THREE.Vector3(b.w, b.h, b.d)); im.setMatrixAt(i, m4); im.setColorAt(i, col.setHex(b.col)); }, perGeo = (g, list) => { const st = new Float32Array(list.length * 4); list.forEach((b, i) => st.set(b.st, i * 4)); g.setAttribute('aStyle', new THREE.InstancedBufferAttribute(st, 4)); };
+    tiled(this.group, geo, mat, all, put, { lod: 1, lodList: this.lodB, perGeo }); tiled(this.group, geo, mat, riser, put, { shadow: false, lod: 600, lodList: this.lodP, perGeo, ts: 600 });
+    tiled(this.group, geo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), crown, (im, i, b) => { q.setFromAxisAngle(Y, b.a); m4.compose(new THREE.Vector3(b.x, b.z, -b.y), q, new THREE.Vector3(...b.s)); im.setMatrixAt(i, m4); im.setColorAt(i, col.setHex(b.cc)); }, { shadow: false, lod: 700, lodList: this.lodP, ts: 800 });
     this.buildingCount = all.length;
     // paving round every house with a path to the pavement, entrances with canopies, plant rooms on the roofs
     const pave = { p: [], u: [], i: [] }, quad = (cx, cy, a, hw, hd, y) => { const c = Math.cos(a), s = Math.sin(a), n = pave.p.length / 3; for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const x = cx + u * hw * c - v * hd * s, yy = cy + u * hw * s + v * hd * c; pave.p.push(x, y, -yy); pave.u.push(x / 3, yy / 3); } pave.i.push(n, n + 1, n + 2, n, n + 2, n + 3); }, porch = [], plant = [];
@@ -503,21 +514,31 @@ export class AstanaTrack {
     // keep every trunk and crown off the carriageway: the trunk cell must be walk / grass / park / plaza and no road or water within the crown radius
     const okCls = new Set([C.walk, C.grass, C.park, C.plaza]);
     const ws = this.washSt, clear = ([x, y]) => { if (ws && Math.hypot(x - ws.x, y - ws.y) < 17) return false; if (!okCls.has(this.clsAt(x, y))) return false; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; for (const r of [1.6, 3.0]) { const c = this.clsAt(x + Math.cos(a) * r, y + Math.sin(a) * r); if (c === C.road || c === C.water) return false; } } return true; };
+    // yards: a few trees by every house
+    const yard = []; for (const b of this.boxes) { const c = Math.cos(b.a), s = Math.sin(b.a), n = 2 + Math.floor(rnd() * 4); for (let k = 0; k < n; k++) { const sd = rnd() < 0.5 ? -1 : 1, end = rnd() < 0.3, u = end ? sd * (b.w / 2 + 6 + rnd() * 2) : (rnd() - 0.5) * b.w, v = end ? (rnd() - 0.5) * b.d : sd * (b.d / 2 + (b.glassy ? 8 : 6) + rnd() * 3); yard.push([b.x + u * c - v * s, b.y + u * s + v * c]); } }
     const before = spots.length; for (let i = spots.length - 1; i >= 0; i--) if (!clear(spots[i])) spots.splice(i, 1); this.treesRejected = before - spots.length;
-    const N = Math.min(spots.length, 9000), items = spots.slice(0, N).map(([x, y]) => ({ x, y, s: 0.8 + rnd() * 0.6, sy: 0.9 + rnd() * 0.4, a: rnd() * 6.28, h: 0.24 + rnd() * 0.06, sat: 0.38 + rnd() * 0.2, l: 0.24 + rnd() * 0.1 }));
+    for (let i = yard.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [yard[i], yard[j]] = [yard[j], yard[i]]; } spots.length = Math.min(spots.length, 9000); for (const q of yard) if (spots.length < 46000 && this.clsAt(q[0], q[1]) === C.grass && clear(q)) spots.push(q);
+    const N = spots.length, items = spots.map(([x, y]) => ({ x, y, s: 0.8 + rnd() * 0.6, sy: 0.9 + rnd() * 0.4, a: rnd() * 6.28, h: 0.24 + rnd() * 0.06, sat: 0.38 + rnd() * 0.2, l: 0.24 + rnd() * 0.1 }));
 const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide, vertexColors: true, roughness: 0.88, envMapIntensity: 0.35 }); crownMat.userData.time = { value: 0 }; crownMat.defines = Object.assign(crownMat.defines || {}, { WX_TREE: '' });
-    crownMat.onBeforeCompile = sh => { sh.uniforms.uTime = crownMat.userData.time; sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    crownMat.onBeforeCompile = sh => { sh.uniforms.uTime = crownMat.userData.time; sh.vertexShader = 'uniform float uTime; varying float vTr;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vTr = fract(instanceMatrix[3][0] * 0.371 + instanceMatrix[3][2] * 0.593);
       vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]); float sw = sin(uTime * 1.3 + ip.x * 0.11 + ip.z * 0.07) * 0.05 * max(position.y - 2.5, 0.0) + sin(uTime * 3.7 + position.x * 3.0 + ip.x) * 0.02 * max(position.y - 3.0, 0.0);
       transformed.x += sw; transformed.z += sw * 0.6;`); };
-    this.crownMat = crownMat; const firMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, envMapIntensity: 0.25 });
+    this.crownMat = crownMat; this.leafMap = crownMat.map; this.twigMap = ST.twigTexture(rnd); this.setSeason(this.seasonId || 'summer'); const firMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, envMapIntensity: 0.25 });
     const m4 = new THREE.Matrix4(), col = new THREE.Color(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
     const set = (im, i, t) => { q.setFromAxisAngle(Y, t.a); m4.compose(new THREE.Vector3(t.x, 0, -t.y), q, new THREE.Vector3(t.s, t.s * t.sy, t.s)); im.setMatrixAt(i, m4); };
     items.forEach(t => { const k = Math.sin(t.x * 0.013) + Math.sin(t.y * 0.017) + rnd() * 0.9; t.kind = k > 1.35 ? 2 : k > 0.2 ? 1 : 0; });   // species come in stretches, like real street planting
     this.lod = []; const kinds = [ST.treeGeometry(rnd, { h: 7.2, r: 1.9, ry: 2.3 }), ST.treeGeometry(rnd, { h: 8.6, r: 1.35, ry: 3.1, cards: 24, size: 2.0 }), ST.spruceGeometry()];
-    kinds.forEach((g, k) => tiled(this.group, g, k === 2 ? firMat : crownMat, items.filter(t => t.kind === k), (im, i, t) => { set(im, i, t); const v = 0.85 + t.l * 0.6; im.setColorAt(i, col.setRGB(v * (0.92 + t.sat * 0.25), v, v * 0.95)); }, { lod: 900, lodList: this.lod, ts: 450 }));
+    // near trees in full, far ones as a few big cards: each tree switches by itself at 150 m, in the vertex shader
+    this.eye = { value: new THREE.Vector3() }; const half = (m, far) => { const c = far ? m.clone() : m, prev = m.onBeforeCompile; if (far) { c.userData = { time: m.userData.time }; c.defines = Object.assign({}, m.defines); } const eye = this.eye;
+      c.onBeforeCompile = sh => { prev?.call(c, sh); sh.uniforms.uEye = eye; sh.vertexShader = 'uniform vec3 uEye;\n' + sh.vertexShader.replace('#include <project_vertex>', `if (${far ? 'distance(instanceMatrix[3].xz, uEye.xz) < 150.0' : 'distance(instanceMatrix[3].xz, uEye.xz) >= 150.0'}) transformed = vec3(0.0);\n#include <project_vertex>`); }; c.customProgramCacheKey = () => (m === firMat ? 'fir' : 'crown') + far; return c; };
+    const farCrown = half(crownMat, true), farFir = half(firMat, true); half(crownMat, false); half(firMat, false); this.crownFar = farCrown; this.setSeason(this.seasonId);
+    const paint = (im, i, t) => { set(im, i, t); const v = 0.85 + t.l * 0.6; im.setColorAt(i, col.setRGB(v * (0.92 + t.sat * 0.25), v, v * 0.95)); }, farG = [ST.treeGeometry(rnd, { h: 7.2, r: 1.5, ry: 2.0, cards: 7, size: 3.7 }), ST.treeGeometry(rnd, { h: 8.6, r: 1.0, ry: 2.8, cards: 8, size: 3.1 }), ST.spruceGeometry(true)];
+    kinds.forEach((g, k) => { const L = items.filter(t => t.kind === k); tiled(this.group, g, k === 2 ? firMat : crownMat, L, paint, { lod: 150, lodList: this.lod, ts: 260 }); tiled(this.group, farG[k], k === 2 ? farFir : farCrown, L, paint, { shadow: false, lod: 850, lodList: this.lod, ts: 700 }); });
     items.forEach(t => this.addCollider({ t: 'c', x: t.x, y: t.y, r: 0.35 }));
     this.treeCount = N;
   }
+  setSeason(id) { this.seasonId = id; const m = this.crownMat; if (!m) return; const w = id === 'winter'; for (const c of [m, this.crownFar]) if (c) { c.map = w ? this.twigMap : this.leafMap; c.alphaTest = w ? 0.30 : 0.42; } }
   buildLamps() {
     const spots = [];
     for (const r of this.roads) { if (r.ped || r.cls > 1) continue; for (let i = 5; i < r.pts.length; i += 10) for (const sd of (r.one ? [-1] : [-1, 1])) { const p = r.pts[i]; const o = sd * (r.w / 2 + 1.2); const lx = p.x - Math.sin(p.h) * o, ly = p.y + Math.cos(p.h) * o; if (Math.hypot(lx - LM.arch.p[0], ly - LM.arch.p[1]) < 30 || this.clsAt(lx, ly) === C.road || (this.washSt && Math.hypot(lx - this.washSt.x, ly - this.washSt.y) < 18)) continue; spots.push([lx, ly, p.h + (sd > 0 ? -Math.PI / 2 : Math.PI / 2)]); } }
@@ -700,6 +721,7 @@ const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alph
   }
   update(s, car) {
     const t = (performance.now() - this.t0) / 1000;
+    if (this.eye) this.eye.value.set(car ? car.x : 0, 0, car ? -car.y : 0);
     if (car && this.lod) { const k = this.lodK || 1; for (const l of this.lod) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r * k; }
     if (car && this.lodB) for (const l of this.lodB) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r + (this.viewDist || 7000);
     if (this.water) this.water.userData.time.value = t;

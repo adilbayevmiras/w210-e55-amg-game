@@ -26,11 +26,13 @@ check('drives through the arch passage', s.along > 20 && s.kmh > 25, `past the a
 // collision: drive into the Pyramid at 60 km/h from the east
 s = await G(() => { const g = window.__game; g.teleport(2440, 336, Math.PI); g.force({ on: true, thr: 1, brk: 0, steer: 0, hand: 0 }); g.fast(7); return g.state; });
 check('Pyramid stops the car (no driving through)', s.x > 2351 + 30, `x=${s.x.toFixed(1)} kmh=${s.kmh.toFixed(0)}`);
-// collision with a generated building: drive sideways off the avenue towards the blocks
-const sp = await G(() => { const g = window.__game; g.setup('astana', 'free'); const s = g.state; return [s.x, s.y, s.yaw]; });
-s = await G(([x, y, yaw]) => { const g = window.__game; g.teleport(x, y, yaw - Math.PI / 2); g.force({ on: true, thr: 0.8, brk: 0, steer: 0, hand: 0 }); g.fast(12); return g.state; }, sp);
-const d1 = Math.hypot(s.x - sp[0], s.y - sp[1]);
-check('city blocks are solid (car is stopped within 150 m)', d1 < 150, `travelled ${d1.toFixed(0)} m`);
+// collision with generated buildings: straight at the nearest long wall of five different houses
+const hits = await G(() => { const g = window.__game; g.setup('astana', 'free'); const T = g.trk(), out = []; for (let k = 0; k < 5; k++) { const b = T.boxes.filter(q => q.front)[k * 700 + 40], sd = b.front[1], nx = -Math.sin(b.a) * sd, ny = Math.cos(b.a) * sd, D = b.d / 2 + 9; g.teleport(b.x + nx * D, b.y + ny * D, Math.atan2(-ny, -nx)); g.force({ on: true, thr: 1, brk: 0, steer: 0, hand: 0 }); g.fast(4); const s = g.state; out.push((s.x - b.x) * nx + (s.y - b.y) * ny - b.d / 2); } return out; });
+check('houses are solid (a car driven at the wall stays outside)', hits.every(d => d > 0.5), hits.map(d => d.toFixed(1)).join(' '));
+// every season and weather draws without errors, no house stands on a road
+await G(() => { const g = window.__game; for (const q of ['autumn', 'winter', 'spring', 'summer']) { g.season(q); g.fr && g.fr(); } });
+const onRoad = await G(() => { const T = window.__game.trk(); let n = 0; for (const b of T.boxes.filter((_, i) => i % 9 === 0)) { const c = Math.cos(b.a), s = Math.sin(b.a); if (T.roadPts.some(p => Math.abs(p.x - b.x) < 45 && Math.abs(p.y - b.y) < 45 && Math.abs((p.x - b.x) * c + (p.y - b.y) * s) < b.w / 2 && Math.abs(-(p.x - b.x) * s + (p.y - b.y) * c) < b.d / 2)) n++; } return n; });
+check('no house on a carriageway', onRoad === 0, String(onRoad));
 // river: drive off the embankment where there is no railing... teleport into the water instead
 s = await G(() => { const g = window.__game; const R = g.trk().riverC, c = R[Math.floor(R.length / 2)]; g.teleport(c.x, c.y, 0); g.force({ on: true, thr: 0, brk: 0, steer: 0, hand: 0 }); g.fast(1.5); return g.state; });
 check('falling into the Esil respawns the car on a road', !(await G(() => window.__game.isWater())), `x=${s.x.toFixed(0)} y=${s.y.toFixed(0)}`);

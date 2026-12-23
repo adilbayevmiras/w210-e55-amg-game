@@ -7,7 +7,9 @@ export const WEATHER = {
   clear: { name: 'Ясно', temp: 22 }, rain: { name: 'Дождь', temp: 11 }, snow: { name: 'Снег', temp: -14 }, ice: { name: 'Гололёд', temp: -3 },
 };
 export const ORDER = ['clear', 'rain', 'snow', 'ice'];
-const U = { uSnow: { value: 0 }, uWet: { value: 0 }, uIce: { value: 0 } };
+export const SEASONS = { summer: { name: 'Лето', k: 0, temp: 24 }, autumn: { name: 'Осень', k: 1, temp: 8 }, winter: { name: 'Зима', k: 2, temp: -12 }, spring: { name: 'Весна', k: 3, temp: 13 } };
+export function seasonize(id) { const S = SEASONS[id] || SEASONS.summer; U.uSeas.value = S.k; WEATHER.clear.temp = ENV.clear.temp = S.temp; WEATHER.rain.temp = S.k === 0 ? 16 : 7; }
+const U = { uSeas: { value: 0 }, uSnow: { value: 0 }, uWet: { value: 0 }, uIce: { value: 0 } };
 const NOISE = 'float wxH(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 97.31); }\nfloat wxN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wxH(i), wxH(i + vec2(1, 0)), f.x), mix(wxH(i + vec2(0, 1)), wxH(i + vec2(1, 1)), f.x), f.y); }\n';
 
 // add snow / wetness / ice to a standard material; keeps whatever shader edits the material already had
@@ -22,7 +24,7 @@ export function weatherize(m) {
           q = instanceMatrix * q; qn = mat3(instanceMatrix) * qn;
         #endif
         vWx = (modelMatrix * q).xyz; vWxN = normalize(mat3(modelMatrix) * qn); }`);
-    sh.fragmentShader = 'uniform float uSnow, uWet, uIce; varying vec3 vWx; varying vec3 vWxN;\n' + NOISE + sh.fragmentShader.replace('#include <lights_physical_fragment>', `
+    sh.fragmentShader = 'uniform float uSeas, uSnow, uWet, uIce; varying vec3 vWx; varying vec3 vWxN;\n#ifdef WX_TREE\nvarying float vTr;\n#endif\n' + NOISE + sh.fragmentShader.replace('#include <lights_physical_fragment>', `
       { float up = smoothstep(0.35, 0.8, normalize(vWxN).y), low = 1.0 - smoothstep(0.25, 0.6, vWx.y);
         #ifdef WX_ROAD
           float road = 1.0;
@@ -33,7 +35,26 @@ export function weatherize(m) {
           up *= 0.0;
         #endif
         float grass = smoothstep(1.02, 1.18, diffuseColor.g / max(0.001, 0.5 * (diffuseColor.r + diffuseColor.b))) * (1.0 - road);
+        if (grass > 0.01 && up > 0.01) {   // lawns: patches of different age and dryness, then the season
+          float d = length(vViewPosition), g1 = wxN(vWx.xz * 0.045), g2 = wxN(vWx.xz * 0.55), g3 = mix(0.5, wxN(vWx.xz * 8.0), 1.0 - smoothstep(20.0, 70.0, d)), k = grass * up; vec3 c = vec3(0.120, 0.165, 0.050);
+          if (uSeas < 0.5) c = mix(c, vec3(0.175, 0.170, 0.065), smoothstep(0.45, 0.85, g1 * 0.7 + g2 * 0.3) * 0.75);
+          else if (uSeas < 1.5) { c = mix(vec3(0.225, 0.165, 0.060), vec3(0.130, 0.120, 0.042), smoothstep(0.3, 0.7, g1)); vec2 lc = floor(vWx.xz * 7.0); float lf = step(0.80 - 0.22 * g2, wxH(lc)) * (1.0 - smoothstep(18.0, 60.0, d)); c = mix(c, mix(vec3(0.52, 0.26, 0.035), vec3(0.42, 0.12, 0.030), wxH(lc + 7.0)), lf * 0.85); }
+          else if (uSeas < 2.5) c = vec3(0.20, 0.17, 0.10);
+          else c = mix(vec3(0.120, 0.200, 0.035), vec3(0.150, 0.115, 0.060), smoothstep(0.50, 0.78, g1 * 0.65 + g2 * 0.35) * 0.8);
+          diffuseColor.rgb = mix(diffuseColor.rgb, c * (0.62 + 0.36 * g2 + 0.40 * g3), k * (vWx.y < 1.5 ? 0.92 : 0.5));
+        }
+        if (uSeas > 1.5 && uSeas < 2.5 && uSnow < 0.5) {   // a clear winter day: settled snow, swept roads and pavements
+          float b = wxN(vWx.xz * 0.35), f = wxN(vWx.xz * 5.0), hi = step(1.5, vWx.y), lie = up * (1.0 - uSnow) * mix(max(grass, hi * 0.95), 0.0, road); lie = max(lie * (0.84 + 0.16 * smoothstep(0.1, 0.4, b)), up * (1.0 - road) * (1.0 - grass) * smoothstep(0.58, 0.80, b * 0.7 + f * 0.3) * 0.7);
+          #ifdef WX_TREE
+            lie *= 0.22;
+          #endif
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.72, 0.78, 0.87), vec3(0.90, 0.93, 0.97), 0.5 * b + 0.5 * f), lie); roughnessFactor = mix(roughnessFactor, 0.9, lie); metalnessFactor *= 1.0 - lie;
+        }
         #ifdef WX_TREE
+          { float leaf = smoothstep(1.03, 1.15, diffuseColor.g / max(0.001, diffuseColor.r)), lum = dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2)); vec3 t = diffuseColor.rgb;
+            if (uSeas > 0.5 && uSeas < 1.5) { vec3 a = vTr < 0.40 ? vec3(2.9, 1.75, 0.22) : vTr < 0.68 ? vec3(2.9, 1.05, 0.16) : vTr < 0.82 ? vec3(2.2, 0.45, 0.18) : vec3(1.55, 1.45, 0.35); t = a * lum; }
+            else if (uSeas > 2.5) t = vTr < 0.26 ? vec3(4.3, 3.7, 3.9) * lum : vec3(1.35, 1.85, 0.50) * lum;
+            diffuseColor.rgb = mix(diffuseColor.rgb, t, leaf); }
           { float hoar = clamp(uSnow * 0.82 + uIce * 0.45, 0.0, 1.0) * step(0.75, 1.0); vec3 fr = vec3(0.72, 0.76, 0.82) * (0.55 + 0.6 * dot(diffuseColor.rgb, vec3(0.8))); diffuseColor.rgb = mix(diffuseColor.rgb, fr, hoar); }
         #endif
         if (uSnow > 0.001) {

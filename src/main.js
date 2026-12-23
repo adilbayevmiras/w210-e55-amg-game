@@ -13,7 +13,7 @@ import { stats } from './stats.js';
 import { WIPER } from './windscreen.js';
 import { initAdmin } from './admin.js';
 import { WashMode, TOOLS } from './wash.js';
-import { Weather, WEATHER, ORDER } from './weather.js';
+import { Weather, WEATHER, ORDER, SEASONS, seasonize } from './weather.js';
 import { Net, SEND_HZ } from './net.js';
 import { Smoke } from './smoke.js';
 import { Bot } from './bot.js';
@@ -208,7 +208,7 @@ const tuneUI = sp => [
 const tuneKey = id => id === 'w210' ? 'tune' : 'tune_' + id, presetKey = id => id === 'w210' ? 'tune_preset' : 'tune_preset_' + id;
 const loadTune = id => { const st = tunePresets(id).stock[1], t = store.get(tuneKey(id), null); return t ? { ...st, ...t } : { ...st }; };
 const carId0 = CARS[store.get('car', 'w210')] ? store.get('car', 'w210') : 'w210';
-const GAME = { carId: carId0, tune: loadTune(carId0), tunePreset: store.get(presetKey(carId0), 'stock'), mapId: store.get('map', 'endless'), mode: store.get('mode', 'free'), paint: store.get('paint', 0), rim: store.get('rim', 'stock'), mods: { bumpF: true, bumpR: true, limiter: true, damage: true, weakBatt: false, ...store.get('mods210', {}) }, weather: store.get('weather', 'clear'), track: null, ents: [], player: null, started: false, paused: false, simT: 0,
+const GAME = { season: SEASONS[store.get('season', 'summer')] ? store.get('season', 'summer') : 'summer', carId: carId0, tune: loadTune(carId0), tunePreset: store.get(presetKey(carId0), 'stock'), mapId: store.get('map', 'endless'), mode: store.get('mode', 'free'), paint: store.get('paint', 0), rim: store.get('rim', 'stock'), mods: { bumpF: true, bumpR: true, limiter: true, damage: true, weakBatt: false, ...store.get('mods210', {}) }, weather: store.get('weather', 'clear'), track: null, ents: [], player: null, started: false, paused: false, simT: 0,
   lights: false, high: false, ind: 0, hazard: false, night: false, wiper: 'auto', cam: 0, phase: 'idle', countT: 0, msgT: 0, autoPlayer: false };
 if (!store.get('seen_astana', false)) { GAME.mapId = 'astana'; GAME.mode = 'free'; store.set('seen_astana', true); }
 if (!MODES[GAME.mapId]) GAME.mapId = 'astana';
@@ -260,7 +260,7 @@ function setupSession(mapId = GAME.mapId, mode = GAME.mode, paint = GAME.paint) 
   GAME.phase = (mode === 'race' || mapId === 'drag') ? 'count' : 'go'; GAME.countT = mapId === 'drag' ? 3.2 : 3.6; GAME.result = null;
   if (mapId === 'drag') GAME.track.setTree(-1);
   GAME.track.setNight?.(GAME.night);
-  weather.set(GAME.weather); weather.attach(GAME.track, GAME.ents.map(e => e.vis.root)); applyWeatherToCars();
+  seasonize(GAME.season); GAME.track.setSeason?.(GAME.season); weather.set(GAME.weather); weather.attach(GAME.track, GAME.ents.map(e => e.vis.root)); applyWeatherToCars();
   applyView();
   GAME.tour = mode === 'tour' ? { i: 0, t: 0, done: false, best: store.get('tour_best', 0) } : null;
   GAME.seenLM = new Set(); GAME.lmCardT = 0; $('lmcard').hidden = true; document.body.classList.remove('lm');
@@ -334,6 +334,7 @@ function buildMenu() {
   $('modes').querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { GAME.mode = b.dataset.mode; buildMenu(); });
   $('weather').innerHTML = ORDER.map(id => `<button class="chip${id === GAME.weather ? ' sel' : ''}" data-wx="${id}">${WEATHER[id].name}</button>`).join('');
   $('weather').querySelectorAll('[data-wx]').forEach(b => b.onclick = () => { setWeather(b.dataset.wx, true); buildMenu(); });
+  $('season').innerHTML = Object.entries(SEASONS).map(([id, S]) => `<button class="chip${id === GAME.season ? ' sel' : ''}" data-ss="${id}">${S.name}</button>`).join(''); $('season').querySelectorAll('[data-ss]').forEach(b => b.onclick = () => { setSeason(b.dataset.ss, true); buildMenu(); });
   $('modsect').hidden = $('mods').hidden = $('modnote').hidden = GAME.carId !== 'w210' && !DETAIL[GAME.carId];
   $('mods').innerHTML = [['bumpF', 'Передний бампер'], ['bumpR', 'Задний бампер'], ['limiter', 'Ограничитель ' + SPECS[GAME.carId].vmax], ['damage', 'Повреждения']].map(([k, n]) => `<button class="chip${GAME.mods[k] ? ' sel' : ''}" data-mod="${k}">${n}: ${GAME.mods[k] ? 'есть' : 'нет'}</button>`).join('');
   $('modnote').textContent = 'Без бамперов машина легче на 30 кг, но без переднего хуже обтекание и на скорости нос разгружается. Газ + тормоз на месте: прогрев задних шин, тёплые держат лучше.';
@@ -347,7 +348,7 @@ function buildMenu() {
   mpMeCheck(); mpRenderLobby();
 }
 buildMenu();
-function startGame() { if (!loaded) return; if (net.active && !net.isHost && !mp.session) { toast('Ждём, пока хост начнёт заезд'); } setupSession(GAME.mapId, GAME.mode, GAME.paint); if (net.isHost) net.setSession({ map: GAME.mapId, mode: GAME.mode, wx: GAME.weather, night: GAME.night, n: ++mp.seq }); GAME.started = true; GAME.paused = false; $('intro').hidden = true; audio.start(); }
+function startGame() { if (!loaded) return; if (net.active && !net.isHost && !mp.session) { toast('Ждём, пока хост начнёт заезд'); } setupSession(GAME.mapId, GAME.mode, GAME.paint); if (net.isHost) net.setSession({ map: GAME.mapId, mode: GAME.mode, wx: GAME.weather, sn: GAME.season, night: GAME.night, n: ++mp.seq }); GAME.started = true; GAME.paused = false; $('intro').hidden = true; audio.start(); }
 $('start').addEventListener('click', () => { startGame(); if (loaded) stats.play(GAME.carId); });
 stats.visit().then(v => { const el = $('visits'); if (el) el.textContent = v ? `Игру открывали ${v.toLocaleString('ru-RU')} раз · вы играли ${stats.mine('plays')}` : stats.mine('plays') ? `Вы играли ${stats.mine('plays')} раз` : ''; });
 setInterval(() => { if (GAME.started && !GAME.paused && !document.hidden) stats.minute(); }, 60000);
@@ -409,7 +410,7 @@ function command(c) {
     case 'hornOff': audio.horn(false); break;
     case 'hornTap': audio.horn(true); setTimeout(() => audio.horn(false), 450); break;
     case 'respawn': respawn(P); break;
-    case 'restart': if (net.active && !net.isHost) { toast('Заезд перезапускает хост'); break; } setupSession(); if (net.isHost) net.setSession({ map: GAME.mapId, mode: GAME.mode, wx: GAME.weather, night: GAME.night, n: ++mp.seq }); toast('Заново'); break;
+    case 'restart': if (net.active && !net.isHost) { toast('Заезд перезапускает хост'); break; } setupSession(); if (net.isHost) net.setSession({ map: GAME.mapId, mode: GAME.mode, wx: GAME.weather, sn: GAME.season, night: GAME.night, n: ++mp.seq }); toast('Заново'); break;
     case 'menu': openMenu(); break;
     case 'pause': GAME.paused = !GAME.paused; break;
   }
@@ -434,7 +435,7 @@ function setNight(n) {
   GAME.night = n; GAME.track?.setNight?.(n); smoke.setNight(n); gfx.setNight(n);
   const v = GAME.track?.view;
   if (n) { skyMat.uniforms.top.value.set(0x03050b); skyMat.uniforms.bot.value.set(0x0d1424); scene.fog.color.set(0x0a0f1a); scene.fog.near = v ? 200 : 60; scene.fog.far = v ? 3200 : 700; hemi.intensity = 0.06; sun.intensity = 0.12; sun.color.set(0x8fa6ff); stars.visible = true; renderer.toneMappingExposure = 1.15; GAME.lights = true; scene.environment = envTex; }
-  else { scene.fog.color.set(0xc9d7e4); scene.fog.near = v ? v.fogNear * (GAME.track.viewDist || 7000) / 7000 : 160; scene.fog.far = v ? Math.min(v.fogFar, (GAME.track.viewDist || 7000)) : 1500; hemi.intensity = 0.45; sun.intensity = 2.6; sun.color.set(0xfff0d8); stars.visible = false; renderer.toneMappingExposure = 0.62; scene.environment = dayEnv; }
+  else { scene.fog.color.set(0xc9d7e4); scene.fog.near = v ? v.fogNear * (GAME.track.viewDist || 7000) / 7000 : 160; scene.fog.far = v ? Math.min(v.fogFar, (GAME.track.viewDist || 7000)) : 1500; hemi.intensity = 0.45; { const k = GAME.track?.city ? SEASONS[GAME.season]?.k || 0 : 0; sun.intensity = [2.6, 2.4, 1.9, 2.6][k]; sun.color.set([0xfff0d8, 0xffe0b4, 0xfff3e6, 0xfff0d8][k]); if (k === 2) scene.fog.color.set(0xd6dfe8); } stars.visible = false; renderer.toneMappingExposure = 0.62; scene.environment = dayEnv; }
   sky.visible = n; gfx.sky.visible = !n; clouds.visible = !n; scene.background = new THREE.Color(n ? 0x05070d : 0xb8cde0);
   scene.environmentIntensity = n ? 0.08 : 0.7; weatherLight(); updateButtons();
 }
@@ -468,7 +469,13 @@ function battery(dt) {
 function repair() { const P = GAME.player; if (!P.vis.dmg) { toast('У этой машины повреждений пока нет'); return; } P.lostF = P.lostR = false; GAME.batt = null; GAME.mods.weakBatt = false; store.set('mods210', GAME.mods); P.vis.dirt.wash(); P.vis.dmg.repair(); for (const b of Object.values(P.vis.bumpers)) if (b.fly) { b.on = false; b.fly = null; } applyGarage(); toast('Машина как новая'); }
 // overcast light, fog and grip for the chosen weather
 function applyWeatherToCars() { smoke.setSpray(weather.id === 'snow' || weather.id === 'rain' ? weather.id : null); for (const e of GAME.ents) { e.car.env = weather.env; e.car.dig.fill(0); e.car.depth.fill(0); if (e.ai && weather.id !== 'clear') { const k = weather.env.mu * 0.9; e.ai.latG = (e.ai.latG0 = e.ai.latG0 || e.ai.latG) * k; e.ai.brakeG = (e.ai.brakeG0 = e.ai.brakeG0 || e.ai.brakeG) * k; } else if (e.ai && e.ai.latG0) { e.ai.latG = e.ai.latG0; e.ai.brakeG = e.ai.brakeG0; } } }
+function setSeason(id, quiet) {
+  GAME.season = SEASONS[id] ? id : 'summer'; store.set('season', GAME.season); seasonize(GAME.season); GAME.track?.setSeason?.(GAME.season);
+  if (GAME.season !== 'winter' && (GAME.weather === 'snow' || GAME.weather === 'ice')) setWeather('clear', true); else if (GAME.track) setWeather(GAME.weather, true);
+  if (!quiet) toast({ summer: 'Лето', autumn: 'Осень: листва пожелтела', winter: 'Зима: снег лежит, дороги почищены', spring: 'Весна: деревья цветут' }[GAME.season]);
+}
 function setWeather(id, quiet) {
+  if ((id === 'snow' || id === 'ice') && GAME.season !== 'winter') { GAME.season = 'winter'; store.set('season', 'winter'); seasonize('winter'); GAME.track?.setSeason?.('winter'); }
   GAME.weather = WEATHER[id] ? id : 'clear'; store.set('weather', GAME.weather); if (!GAME.track) return;
   weather.set(GAME.weather); weather.patchScene(); if (id === 'snow') weather.buildBanks(); clearSkids(); applyWeatherToCars(); setNight(GAME.night);
   if (!quiet) toast({ clear: 'Ясно: сухой асфальт', rain: 'Дождь: тормозной путь длиннее, на скорости ловит аквапланирование', snow: 'Снег: газ плавно, в сугробе можно застрять', ice: 'Гололёд: почти не держит, тормози заранее' }[GAME.weather]);
@@ -951,7 +958,7 @@ function mpSyncRemotes(list) {
 function mpApplySession(s) {
   if (!s) return; mp.session = s;
   if (!MODES[s.map] || !MODES[s.map].some(m => m[0] === s.mode)) return;
-  if (s.wx && WEATHER[s.wx]) { GAME.weather = s.wx; } if (s.night != null) GAME.night = !!s.night;
+  if (s.sn && SEASONS[s.sn]) GAME.season = s.sn; if (s.wx && WEATHER[s.wx]) { GAME.weather = s.wx; if ((s.wx === 'snow' || s.wx === 'ice')) GAME.season = 'winter'; } if (s.night != null) GAME.night = !!s.night;
   setupSession(s.map, s.mode, GAME.paint);
   GAME.started = true; GAME.paused = false; $('intro').hidden = true; audio.start(); buildMenu();
   toast(s.mode === 'race' ? 'Гонка! Старт через 3 секунды' : 'Хост начал заезд');
@@ -1061,7 +1068,7 @@ window.__game = {
       result: GAME.result ? { bot: GAME.result.winner.isBot, t: GAME.result.t } : null, falseStart: !!GAME.falseStart };
   },
   start() { startGame(); },
-  dirt(v) { GAME.player.vis.dirt.amount = v; GAME.player.vis.ws?.setDirt(v * 0.9); }, wiper(m) { GAME.wiper = m; }, ws: () => GAME.player.vis.ws, vis: () => GAME.player.vis, batt(v) { if (v != null) GAME.batt = v; return GAME.batt; }, noDraw(v) { GAME.noDraw = v; }, wash: { enter: () => washEnter(), exit: () => washExit(), mode: washM, step(dt) { washM.camera(camera, GAME.player.car, 0); washM.update(dt, camera, audio); }, st: () => GAME.track.washSt, aim(x, y, on = true) { washM.aim = [x, y]; washM.ptr = on ? { p: [x, y], spray: true, last: [0, 0] } : null; } }, setMods(o) { Object.assign(GAME.mods, o); applyGarage(); }, repair, crashTest(x, y, nx, ny, dv) { const c = GAME.player.car, a = Math.cos(c.yaw), b = Math.sin(c.yaw); GAME.player.crashT = 0; crash(GAME.player, c.x + x * a - y * b, c.y + x * b + y * a, nx * a - ny * b, nx * b + ny * a, dv); }, track: () => GAME.track, setRim(id) { GAME.rim = id; GAME.player.vis.setRims(id); }, setCam(i) { GAME.cam = i; GAME.look = null; }, setWeather(id) { setWeather(id, true); }, weather, look(o) { GAME.look = o; },
+  dirt(v) { GAME.player.vis.dirt.amount = v; GAME.player.vis.ws?.setDirt(v * 0.9); }, wiper(m) { GAME.wiper = m; }, ws: () => GAME.player.vis.ws, vis: () => GAME.player.vis, batt(v) { if (v != null) GAME.batt = v; return GAME.batt; }, noDraw(v) { GAME.noDraw = v; }, wash: { enter: () => washEnter(), exit: () => washExit(), mode: washM, step(dt) { washM.camera(camera, GAME.player.car, 0); washM.update(dt, camera, audio); }, st: () => GAME.track.washSt, aim(x, y, on = true) { washM.aim = [x, y]; washM.ptr = on ? { p: [x, y], spray: true, last: [0, 0] } : null; } }, setMods(o) { Object.assign(GAME.mods, o); applyGarage(); }, repair, crashTest(x, y, nx, ny, dv) { const c = GAME.player.car, a = Math.cos(c.yaw), b = Math.sin(c.yaw); GAME.player.crashT = 0; crash(GAME.player, c.x + x * a - y * b, c.y + x * b + y * a, nx * a - ny * b, nx * b + ny * a, dv); }, track: () => GAME.track, setRim(id) { GAME.rim = id; GAME.player.vis.setRims(id); }, setCam(i) { GAME.cam = i; GAME.look = null; }, setWeather(id) { setWeather(id, true); }, season(id) { if (id) setSeason(id, true); return GAME.season; }, weather, look(o) { GAME.look = o; },
   // video capture: stop the animation loop and render frames at a fixed time step, at full resolution, without the HUD
   manual(on) { GAME.manual = on; document.body.classList.toggle('rec', on); if (on) gfx.setScale(1); else { last = performance.now(); requestAnimationFrame(frame); } }, frameAt(t) { frame(t); }, setAuto(on) { GAME.autoPlayer = on; },
   net: () => ({ active: net.active, code: net.code, isHost: net.isHost, id: net.id, roster: net.roster(), session: mp.session, fins: [...mp.fins.values()],
