@@ -11,7 +11,7 @@ const near = (a, b, e) => Math.abs(a - b) < e;
 export const DETAIL = {
   camry: {
     plate: '808 KZT', plateY: [0.30, 0.74], ex: [-2.45, 0.55], bootLid: 1.15,
-    cab: { zlo: 0.80, z0: 0.775, z1: 0.565, belt: 0.93, y0: 0.30, y1: 1.375, rear: [-1.98, 1.05, 2.3] },
+    cab: { zlo: 0.80, z0: 0.775, z1: 0.565, belt: 0.93, y0: 0.20, y1: 1.418, rear: [-1.98, 1.05, 2.3] },
     glass: { mesh: /^Object_40$/, isl: b => b.lo[0] > 0.2 && b.hi[0] < 1.15 && b.hi[2] - b.lo[2] > 1.2 },
     // 650 mm driver's and 500 mm passenger's blade, both swing the same way
     arms: [{ z: -0.60, r1: 0.735, blade: 0.645 }, { z: 0.045, r1: 0.630, blade: 0.495 }],
@@ -27,7 +27,7 @@ export const DETAIL = {
   },
   lc300: {
     plate: '300 VXR', plateY: [0.62, 0.93], ex: [-2.55, -0.62], bootLid: 1.32,
-    cab: { zlo: 0.86, z0: 0.80, z1: 0.63, belt: 1.24, y0: 0.52, y1: 1.80, rear: [-2.36, 1.30, 0.55] },
+    cab: { zlo: 0.86, z0: 0.80, z1: 0.63, belt: 1.24, y0: 0.45, y1: 1.855, rear: [-2.36, 1.30, 0.55] },
     glass: { mesh: /Cabin_A_0(09|10)_TMI_Glass/, isl: b => b.lo[0] > 0.2 },
     arms: [{ z: -0.625, r1: 0.720, blade: 0.625 }, { z: 0.010, r1: 0.700, blade: 0.500 }],
     hide: /MI_Exhaust_021_TMI_Exhaust_030/,
@@ -39,7 +39,7 @@ export const DETAIL = {
   },
   x7: {
     plate: '007 BMW', plateY: null, ex: [-2.62, 0.70], bootLid: 1.35,
-    cab: { zlo: 0.86, z0: 0.835, z1: 0.63, belt: 1.13, y0: 0.42, y1: 1.70, rear: [-2.44, 1.20, 0.75] },
+    cab: { zlo: 0.86, z0: 0.835, z1: 0.63, belt: 1.13, y0: 0.35, y1: 1.725, rear: [-2.44, 1.20, 0.75] },
     glass: { mesh: /^Object_21$/, isl: b => b.lo[0] > 0.2 },
     arms: [{ z: -0.545, r1: 0.735, blade: 0.645 }, { z: 0.090, r1: 0.640, blade: 0.525 }],
     oldWipers: b => b.lo[0] > 0.88 && b.hi[0] < 1.03 && b.lo[1] > 1.17 && b.hi[1] < 1.225 && b.hi[2] - b.lo[2] < 0.62 && b.hi[2] - b.lo[2] > 0.25,

@@ -13,7 +13,7 @@ export class Dirt {
   cabin() {
     const v = this.vis, D = v.det, w = v.kind === 'w210'; U.uCabin.value = w || D ? 1 : 0; const m = v.meta && v.meta.wheels; if (m) U.uArch.value.set(m.FL[0], m.RL[0]); else if (w) U.uArch.value.set(0.62, -1.95);
     if (w) { U.uCabA.value.set(0.80, 0.765, 0.545, 0.93); U.uCabB.value.set(0.30, 1.355 + 0.025, 1.07, 1.70); U.uCabC.value.set(0.956, -1.90, 1.05, 2.2); }
-    else if (D && v.ws && v.ws.ok) { const c = D.cab, s = v.ws, x = s.at(0, 0).x, xt = s.at(0, s.LEN).x; U.uCabA.value.set(c.zlo, c.z0, c.z1, c.belt); U.uCabB.value.set(c.y0, c.y1, x, (x - xt) / (s.Y1 - s.Y0)); U.uCabC.value.set(s.Y0, ...c.rear); }
+    else if (D && v.ws && v.ws.ok) { const c = D.cab, s = v.ws, x = s.at(0, 0).x, xt = s.at(0, s.LEN).x; U.uCabA.value.set(c.zlo, c.z0, c.z1, c.belt); U.uCabB.value.set(c.y0, c.y1, x + 0.12, (x - xt) / (s.Y1 - s.Y0)); U.uCabC.value.set(s.Y0, ...c.rear); }
   }
   patch() {
     this.vis.root.traverse(o => { if (!o.isMesh || /interior|steering|chassis0(0[1-9]1|17|20|21|23)/i.test(o.name)) return; for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
