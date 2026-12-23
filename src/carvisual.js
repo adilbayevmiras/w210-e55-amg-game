@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { G, SPECS } from './physics.js';
 import { META } from './carmeta.js';
 import { Dirt } from './dirt.js';
+import { Windscreen } from './windscreen.js';
 import { Damage } from './damage.js';
 import { RIMS, fitment, rimGeometry, brakeGeometry, tyreGeometry, tyreMaterials, discTexture, flange } from './rims.js';
 
@@ -172,6 +173,7 @@ export class CarVisual {
       if (isW) this.fogLight = new THREE.SpotLight(0xffe9b8, 0, 45, FOG_ANGLE, 0.15, 1);
       if (this.fogLight) this.fogLight.position.set(2.36, FOG_H, 0); if (this.fogLight) { this.fogLight.map = wFog.tex; this.fogLight.target.position.set(14, FOG_H, 0); this.root.add(this.fogLight, this.fogLight.target); }
     }
+    if (isW) this.ws = new Windscreen(this);
     this.dirt = new Dirt(this);
     this.revLight = new THREE.PointLight(0xffffff, 0, 7, 2); this.revLight.position.set(this.meta ? this.meta.box[0] - 0.15 : this.kind === 'gt3' ? -2.45 : -2.6, 0.75, 0); this.root.add(this.revLight);
     Object.assign(this, { pitch: 0, roll: 0, dp: 0, dr: 0, doorA: 0, trunkA: 0, doors: false, trunk: false, skidLast: [null, null, null, null] });

@@ -93,6 +93,7 @@ export class EngineAudio {
     if (!this.ctx) return; const c = this.ctx, t = c.currentTime; if (!this.sprG) { const s = c.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true; this.sprF = c.createBiquadFilter(); this.sprF.type = 'bandpass'; this.sprF.Q.value = 0.6; this.sprG = c.createGain(); this.sprG.gain.value = 0; s.connect(this.sprF); this.sprF.connect(this.sprG); this.sprG.connect(this.master); s.start(); }
     const P = { foam: [1300, 0.10], water: [3200, 0.20], wax: [2200, 0.09], dry: [700, 0.28] }[tool]; if (P) this.sprF.frequency.setTargetAtTime(P[0], t, 0.03); this.sprG.gain.setTargetAtTime(P ? P[1] : 0, t, 0.04);
   }
+  wiper(k) { if (!this.ctx) return; const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noiseBuf; f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = 1.4; const v = (this.cabin ? 0.10 : 0.03) * k; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28); s.connect(f); f.connect(g); g.connect(this.master); s.start(t, Math.random()); s.stop(t + 0.3); }
   stream() { if (!this.ctx) return null; if (!this.dst) { this.dst = this.ctx.createMediaStreamDestination(); this.master.connect(this.dst); } return this.dst.stream; }
   tick(on) { this.blip(on ? 2600 : 1900, 0.025, 0.08); }
   click() { this.blip(1400, 0.02, 0.06); }
