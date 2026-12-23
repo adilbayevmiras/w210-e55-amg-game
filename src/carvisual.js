@@ -74,7 +74,7 @@ export class CarVisual {
   constructor(scene, srcScene, { paint = 0xc9ced4, beam = false, smoke = null, spec = SPECS.w210 } = {}) {
     this.root = new THREE.Group(); scene.add(this.root);
     const m = srcScene.clone(true); this.root.add(m);
-    this.parts = {}; this.smoke = smoke; this.spec = spec; this.kind = spec.id; this.meta = META[spec.id] || null; const isW = this.kind === 'w210';
+    this.parts = {}; this.smoke = smoke; this.spec = spec; this.kind = spec.id; this.meta = META[spec.id] || null; this.cabinScene = srcScene.userData.cabin || null; const isW = this.kind === 'w210';
     // lamp materials by function (each lamp part of the real W210 facelift)
     const L = this.L = { low: [], high: [], indL: [], indR: [], tail: [], brake: [], rev: [], fog: [] };
     const S = THREE.MeshStandardMaterial, P = THREE.MeshPhysicalMaterial;
@@ -698,7 +698,7 @@ export class CarVisual {
       this.speedNeedle.rotation.z = (114 - 228 * this.gaugeV / 260) * Math.PI / 180; this.revNeedle.rotation.z = (120 - 240 * this.gaugeR / 7) * Math.PI / 180;
       this.engT = Math.min(87, (this.engT ?? 40) + dt * (0.25 + car.rpm / 6000)); this.fuelNeedle.rotation.z = (-124 + 98 * Math.max(0.05, 0.78 - car.odo / 500000)) * Math.PI / 180; this.tempNeedle.rotation.z = (124 - 98 * (this.engT - 40) / 120) * Math.PI / 180;
     }
-    if (this.drawScreens && (this.scrT += dt) > 0.066) { this.drawScreens(this, car, { lights, high, fog, hand: car.hand, thr: car.thr, temp: car.env && car.env.temp, engine: car.misfire > 0 || (this.dmg && this.dmg.state.front > 0.6) }, this.scrT); this.scrT = 0; if (this.ambient) this.ambient.color.setHex(night ? 0x2f86ff : 0x0d2440); }
+    if (this.drawScreens && (this.scrT += dt) > 0.066) { this.drawScreens(this, car, { lights, high, fog, hand: car.hand, thr: car.thr, temp: car.env && car.env.temp, engine: car.misfire > 0 || (this.dmg && this.dmg.state.front > 0.6) }, this.scrT); this.scrT = 0; if (this.ambient) this.ambient.color.setHex(this.ambientHex || 0x2f86ff).multiplyScalar(night ? 1 : 0.35); }
     if (this.domeLamp) this.domeLamp.intensity = this.doorA > 0.05 ? 0.9 : night ? 0.10 : 0;
     this.dirt.update(car, dt, this.root);
     if (dt > 0 && car.misfire > 0) { const j = car.misfire * 0.0035 * Math.max(0.25, 1 - car.speed / 12); this.roll += (Math.random() - 0.5) * j; this.pitch += (Math.random() - 0.5) * j * 0.5; }   // the body shivers on an uneven idle

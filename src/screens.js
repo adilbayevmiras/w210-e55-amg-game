@@ -115,4 +115,24 @@ export const SCREENS = {
       t.needsUpdate = true;
     }
   },
+  // Maybach 223: free-standing display with two dials and the map between them, tall centre screen with the zero-layer map, climate bar at the bottom
+  maybach(vis, car, st, dt) {
+    lag(vis, car, dt); const S = vis.screens, gold = '#d9b98a';
+    if (S.cluster) {
+      const { g, W, H, t } = S.cluster, bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#151017'); bg.addColorStop(1, '#050406'); g.fillStyle = bg; g.fillRect(0, 0, W, H); map(g, vis, W * 0.33, H * 0.14, W * 0.34, H * 0.66, 12); g.fillStyle = 'rgba(8,6,8,0.35)'; g.fillRect(W * 0.33, H * 0.14, W * 0.34, H * 0.66);
+      const dialM = (cx, val, max, step, lab, big, unit, red) => { const cy = H * 0.52, r = H * 0.42, a0 = 215, a1 = -35, A = v => (a0 + (a1 - a0) * v / max) * T; const gr = g.createRadialGradient(cx, cy, r * 0.2, cx, cy, r * 1.1); gr.addColorStop(0, '#1d1712'); gr.addColorStop(1, '#0a0808'); g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, r * 1.06, 0, 7); g.fill(); g.strokeStyle = gold; g.lineWidth = 2.5; g.beginPath(); g.arc(cx, cy, r * 1.05, 0, 7); g.stroke();
+        for (let v = 0; v <= max + 1e-6; v += step / 4) { const mj = Math.abs(v / step - Math.round(v / step)) < 1e-6, a = A(v); g.strokeStyle = red && v >= red ? '#e0402c' : mj ? '#fff' : '#9b9187'; g.lineWidth = mj ? 4 : 2; g.beginPath(); g.moveTo(cx + Math.cos(a) * r, cy - Math.sin(a) * r); g.lineTo(cx + Math.cos(a) * r * (mj ? 0.88 : 0.94), cy - Math.sin(a) * r * (mj ? 0.88 : 0.94)); g.stroke(); if (mj) txt(g, lab(v), cx + Math.cos(a) * r * 0.74, cy - Math.sin(a) * r * 0.74, H * 0.060, '#efe8dc', 500); }
+        const a = A(Math.max(0, Math.min(max, val))); g.strokeStyle = '#ff7a3a'; g.lineWidth = 6; g.lineCap = 'round'; g.beginPath(); g.moveTo(cx + Math.cos(a) * r * 0.46, cy - Math.sin(a) * r * 0.46); g.lineTo(cx + Math.cos(a) * r * 0.97, cy - Math.sin(a) * r * 0.97); g.stroke(); txt(g, big, cx, cy, H * 0.17, '#fff', 300); txt(g, unit, cx, cy + H * 0.125, H * 0.05, '#b9afa2'); };
+      dialM(W * 0.165, vis.gV, 260, 20, v => (v % 40 ? '' : String(v)), String(Math.round(vis.gV)), 'км/ч'); dialM(W * 0.835, vis.gR, 7, 1, v => String(v), gearOf(car, st) === 'D' ? 'D' + car.gear : gearOf(car, st), 'x1000 об/мин', 6);
+      txt(g, clock(), W * 0.40, H * 0.075, H * 0.065, '#efe8dc'); txt(g, temp(st), W * 0.60, H * 0.075, H * 0.065, '#efe8dc'); lamps(g, vis, car, st, W * 0.5, H * 0.90, H * 0.10, H * 0.14); if (blink(vis, 'L')) sym(g, 'L', W * 0.355, H * 0.22, H * 0.12, '#2be35a'); if (blink(vis, 'R')) sym(g, 'R', W * 0.645, H * 0.22, H * 0.12, '#2be35a'); t.needsUpdate = true;
+    }
+    if (S.center && (vis.cT = (vis.cT || 0) + 1) % 4 === 1) {
+      const { g, W, H, t } = S.center; g.fillStyle = '#0c0a0d'; g.fillRect(0, 0, W, H);
+      if (car.reverse) { rearView(g, vis, car, 0, H * 0.10, W, H * 0.62); txt(g, 'Камера заднего вида', W / 2, H * 0.05, H * 0.034, '#efe8dc'); } else {
+        map(g, vis, 0, H * 0.07, W, H * 0.72); txt(g, clock(), W * 0.90, H * 0.035, H * 0.034, '#efe8dc', 600); txt(g, 'Maybach', W * 0.5, H * 0.035, H * 0.032, gold, 400); txt(g, temp(st), W * 0.10, H * 0.035, H * 0.030, '#cfc6b8');
+        box(g, W * 0.03, H * 0.62, W * 0.455, H * 0.155, 16, 'rgba(22,18,22,0.88)'); txt(g, 'Музыка', W * 0.06, H * 0.655, H * 0.026, '#a89e90', 500, 'left'); txt(g, 'Ночная Астана', W * 0.06, H * 0.695, H * 0.034, '#fff', 600, 'left'); g.fillStyle = '#3a3238'; g.fillRect(W * 0.06, H * 0.745, W * 0.39, 4); g.fillStyle = gold; g.fillRect(W * 0.06, H * 0.745, W * 0.39 * ((performance.now() / 190000) % 1), 4);
+        box(g, W * 0.515, H * 0.62, W * 0.455, H * 0.155, 16, 'rgba(22,18,22,0.88)'); txt(g, 'Массаж', W * 0.545, H * 0.655, H * 0.026, '#a89e90', 500, 'left'); txt(g, 'Горячие камни', W * 0.545, H * 0.70, H * 0.034, '#fff', 600, 'left'); }
+      g.fillStyle = '#141014'; g.fillRect(0, H * 0.80, W, H * 0.20); txt(g, '22.0', W * 0.16, H * 0.875, H * 0.052, '#ffb27a'); txt(g, '22.0', W * 0.84, H * 0.875, H * 0.052, '#ffb27a'); txt(g, 'AUTO', W * 0.5, H * 0.86, H * 0.034, '#efe8dc', 600); for (let i = 0; i < 5; i++) { g.fillStyle = i < 3 ? gold : '#3a3238'; g.fillRect(W * (0.40 + i * 0.042), H * 0.90, W * 0.030, H * 0.010); } t.needsUpdate = true;
+    }
+  },
 };

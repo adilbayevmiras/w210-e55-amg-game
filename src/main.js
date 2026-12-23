@@ -7,6 +7,7 @@ import { EngineAudio } from './audio.js';
 import { CarVisual, paintsOf } from './carvisual.js';
 import { META } from './carmeta.js';
 import { DETAIL } from './detail.js';
+import { hasCabin } from './cabin.js';
 import { RIMS } from './rims.js';
 import { stats } from './stats.js';
 import { WIPER } from './windscreen.js';
@@ -272,12 +273,15 @@ function setupSession(mapId = GAME.mapId, mode = GAME.mode, paint = GAME.paint) 
 
 // ---------- models (each car's GLB is a base64 script, loaded when first needed) ----------
 const modelJobs = {};
+// a car and, where the model came without one, its separately built cabin
 function loadModel(id) {
   if (models[id]) return Promise.resolve(models[id]);
   if (modelJobs[id]) return modelJobs[id];
-  const C = CARS[id];
+  return modelJobs[id] = Promise.all([loadGlb(id, CARS[id]), hasCabin(id) ? loadGlb(id, { file: `cabin-${id}.js`, glb: `cabin_${id}.glb`, glob: '__CABIN_' + id.toUpperCase() }).catch(e => { console.warn('cabin', e); return null; }) : null]).then(([m, c]) => { m.userData.cabin = c; return models[id] = m; }, e => { delete modelJobs[id]; throw e; });
+}
+function loadGlb(id, C) {
   const parseBuf = (buf, res, rej) => { const cib = window.createImageBitmap; window.createImageBitmap = undefined;
-    try { new GLTFLoader().parse(buf, '', g => { models[id] = g.scene; res(g.scene); }, e => { delete modelJobs[id]; rej(e); }); } finally { window.createImageBitmap = cib; } };
+    try { new GLTFLoader().parse(buf, '', g => res(g.scene), rej); } finally { window.createImageBitmap = cib; } };
   const viaScript = () => new Promise((res, rej) => {
     const sc = document.createElement('script'); sc.src = C.file; sc.async = true;
     sc.onload = () => {
@@ -285,12 +289,12 @@ function loadModel(id) {
         const bin = atob(window[C.glob]); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); window[C.glob] = null;
         // the host's CSP blocks fetch() of blob: URLs, so make GLTFLoader use <img>-based texture loading
         const cib = window.createImageBitmap; window.createImageBitmap = undefined;
-        try { new GLTFLoader().parse(u8.buffer, '', g => { models[id] = g.scene; res(g.scene); }, e => { delete modelJobs[id]; rej(e); }); } finally { window.createImageBitmap = cib; }
-      } catch (e) { delete modelJobs[id]; rej(e); }
+        try { new GLTFLoader().parse(u8.buffer, '', g => res(g.scene), rej); } finally { window.createImageBitmap = cib; }
+      } catch (e) { rej(e); }
     };
-    sc.onerror = () => { delete modelJobs[id]; rej(new Error(C.file + ' не загрузился')); }; document.head.appendChild(sc);
+    sc.onerror = () => { rej(new Error(C.file + ' не загрузился')); }; document.head.appendChild(sc);
   });
-  return modelJobs[id] = fetch(C.glb).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+  return fetch(C.glb).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
     .then(buf => new Promise((res, rej) => parseBuf(buf, res, rej)))
     .catch(() => viaScript());
 }

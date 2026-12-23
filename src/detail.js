@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { buildCamryCabin } from './camrycabin.js';
+import { attachCabin, clearCabin } from './cabin.js';
 import { SCREENS } from './screens.js';
 
 const near = (a, b, e) => Math.abs(a - b) < e;
@@ -24,6 +24,21 @@ export const DETAIL = {
     boot: { x: [-2.34, -1.38], y: [0.42, 0.94], z: 0.50 },
     bumpF: b => b.lo[0] > 1.55 && b.hi[1] < 0.745 && b.lo[1] > 0.15, bumpFnot: /^LMP_(head|drl|ind)/, bumpR: b => b.hi[0] < -1.60 && b.hi[1] < 0.815 && b.lo[1] > 0.13 && b.lo[0] < -2.2, bar: [2.10, 0.50, -2.16, 0.52],
     fog: { mesh: /^Object_22$/, y: 0.34, x: 2.27, col: 0xf2f6ff }, lampY: 0.75,
+  },
+  maybach: {
+    plate: '223 MBH', plateY: [0.37, 0.86], ex: [-2.75, 0.62], bootLid: 1.1,
+    cab: { zlo: 0.835, z0: 0.80, z1: 0.60, belt: 1.0, y0: 0.20, y1: 1.475, rear: [-2.10, 1.13, 1.9] },
+    glass: { isl: b => b.lo[0] > 0.15 && b.hi[2] - b.lo[2] > 1.2 },
+    arms: [{ z: -0.60, r1: 0.735, blade: 0.640 }, { z: 0.040, r1: 0.660, blade: 0.540 }],
+    doors: {
+      LF: { p: [0.93, 0.7, -0.90], in: b => b.lo[0] > -0.40 && b.hi[0] < 1.0 && b.hi[2] < -0.45 && b.lo[1] > 0.255 && b.hi[1] < 1.47 }, RF: { p: [0.93, 0.7, 0.90], in: b => b.lo[0] > -0.40 && b.hi[0] < 1.0 && b.lo[2] > 0.45 && b.lo[1] > 0.255 && b.hi[1] < 1.47 },
+      LR: { p: [-0.24, 0.7, -0.90], in: b => b.lo[0] > -1.68 && b.hi[0] < -0.17 && b.hi[2] < -0.45 && b.lo[1] > 0.255 && b.hi[1] < 1.47 }, RR: { p: [-0.24, 0.7, 0.90], in: b => b.lo[0] > -1.68 && b.hi[0] < -0.17 && b.lo[2] > 0.45 && b.lo[1] > 0.255 && b.hi[1] < 1.47 },
+    },
+    frame: { isl: b => b.lo[1] > 0.99 && b.hi[1] > 1.40 && b.lo[0] > -1.75 && b.hi[0] < 1.1 && b.hi[0] - b.lo[0] > 1.6 && (b.hi[2] < -0.4 || b.lo[2] > 0.4), split: -0.255 },
+    trunk: { p: [-2.13, 1.13, 0], in: b => b.hi[0] < -2.05 && b.lo[0] > -2.90 && b.lo[1] > 0.655 && b.hi[1] < 1.18 && Math.max(-b.lo[2], b.hi[2]) < 0.70 },
+    boot: { x: [-2.68, -1.95], y: [0.44, 0.96], z: 0.50 },
+    bumpF: b => b.lo[0] > 1.75 && b.hi[1] < 0.86 && b.lo[1] > 0.15, bumpFnot: /^LMP_/, bumpR: b => b.hi[0] < -1.85 && b.hi[1] < 0.90 && b.lo[1] > 0.14 && b.lo[0] < -2.4, bumpRnot: /^LMP_/, bar: [2.20, 0.50, -2.52, 0.52],
+    fog: { x: 2.3, y: 0.4, col: 0xf2f6ff }, lampY: 0.72,
   },
   lc300: {
     plate: '300 VXR', plateY: [0.62, 0.93], ex: [-2.55, -0.62], bootLid: 1.32,
@@ -102,8 +117,8 @@ function screenOn(m, kit, W, H) {
   const uv = new Float32Array(P.count * 2); for (let i = 0; i < P.count; i++) { uv[i * 2] = (L[i * 2] - z0) / (z1 - z0); uv[i * 2 + 1] = (L[i * 2 + 1] - y0) / (y1 - y0); } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   return makeScreen(m, W, H || Math.round(W * (y1 - y0) / (z1 - z0) * 1.06));
 }
-export function makeScreen(m, W, H) {
-  const c = document.createElement('canvas'); c.width = W; c.height = H; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+export function makeScreen(m, W, H, flip = true) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.flipY = flip; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
   m.material = new THREE.MeshBasicMaterial({ map: t, toneMapped: false, side: THREE.DoubleSide }); m.material.name = 'Screen'; m.castShadow = false; m.userData.own = true; return { m, c, g: c.getContext('2d'), t, W, H };
 }
 
@@ -111,9 +126,10 @@ export function detailCar(vis) {
   const D = DETAIL[vis.kind]; if (!D) return; const kit = vis.kit = new Kit(vis), body = kit.body; vis.det = D; vis.screens = {};
   if (D.hide) for (const o of kit.meshes(D.hide)) o.visible = false;
   const S = THREE.MeshStandardMaterial, blk = new S({ color: 0x131416, roughness: 0.85 }), alu = new S({ color: 0x9a9fa4, metalness: 0.85, roughness: 0.42 }), foam = new S({ color: 0x2b2d30, roughness: 1 });
+  if (vis.cabinScene) clearCabin(vis, kit, cutByCentre);
   // glass: the Camry's windows are painted body colour in the model
   if (vis.kind === 'camry') { for (const o of kit.meshes(/^Object_40$/)) { o.material = vis.windowGlass; o.castShadow = false; o.renderOrder = 3; } }
-  const gl = []; for (const o of kit.meshes(D.glass.mesh)) { const m = kit.panels(o, D.glass.isl); if (m) gl.push(m); }
+  const gl = []; for (const o of D.glass.mesh ? kit.meshes(D.glass.mesh) : kit.meshes().filter(o => o.material === vis.windowGlass)) { const m = kit.panels(o, D.glass.isl); if (m) gl.push(m); }
   vis.glassFront = gl[0]; for (const m of gl.slice(1)) m.visible = false;
   if (D.oldWipers) for (const o of kit.meshes(/^Object_(53|55|56|68|69|70)/)) { const m = kit.panels(o, D.oldWipers); if (m) m.visible = false; }
   // bumpers: the panels come off as one piece, the crash bar, coolers and foam are behind
@@ -130,6 +146,7 @@ export function detailCar(vis) {
   // doors and boot on their hinges
   if (D.doors) for (const [k, d] of Object.entries(D.doors)) {
     const g = kit.pivot('Door_' + (k === 'LF' ? 'LF' : k === 'RF' ? 'RF' : k), d.p); if (d.re) for (const o of kit.meshes(d.re)) g.attach(o); if (d.in) kit.gather(g, d.in);
+    if (D.frame) for (const o of kit.meshes()) { if (o.material === vis.windowGlass) continue; const m = kit.panels(o, b => D.frame.isl(b) && (k[0] === 'L' ? b.hi[2] < 0 : b.lo[2] > 0)); if (!m) continue; const q = k[1] === 'F' ? kit.boxCut(m, [D.frame.split, 1.2, 0.9, 1.6, 1.2]) : kit.boxCut(m, [-1.8, D.frame.split, 0.9, 1.6, 1.2]); if (q) g.attach(q); }
     if (D.doorLamps && k[1] === 'F') for (const o of kit.meshes(/^LMP_ind/)) { const m = kit.panels(o, b => D.doorLamps(b) && (k[0] === 'L' ? b.hi[2] < 0 : b.lo[2] > 0)); if (m) g.attach(m); }
   }
   if (vis.kind === 'x7') x7Doors(vis, kit);
@@ -145,7 +162,7 @@ export function detailCar(vis) {
   // screens and dials
   if (vis.kind === 'lc300') { const o = kit.meshes(/Dashboard_007/)[0]; if (o) for (const [k, f, w] of [['tach', b => b.hi[2] < -0.48 && b.lo[0] > 0.57, 384], ['speed', b => b.lo[2] > -0.40 && b.hi[2] < -0.2, 384], ['tft', b => b.lo[2] > -0.53 && b.hi[2] < -0.34, 384], ['center', b => b.hi[0] < 0.57, 768]]) { const m = kit.panels(o, f); if (m) vis.screens[k] = screenOn(m, kit, w); } }
   if (vis.kind === 'x7') { const o = kit.meshes(/^Object_18$/)[0]; if (o) for (const [k, f, w] of [['cluster', b => b.hi[2] < -0.19, 896], ['center', b => b.lo[2] > -0.25, 768]]) { const m = kit.panels(o, f); if (m) vis.screens[k] = screenOn(m, kit, w); } }
-  if (vis.kind === 'camry') buildCamryCabin(vis, kit, makeScreen, RoundedBoxGeometry, bake);
+  if (vis.cabinScene) attachCabin(vis, kit, vis.cabinScene, makeScreen);
   for (const k of ['F', 'R']) bake(vis.bumpers[k].inner);
   vis.drawScreens = SCREENS[vis.kind]; vis.scrT = 9; vis.engT = 40;
 }
@@ -172,7 +189,7 @@ export function bake(group, skip) {
   const walk = o => { if (o !== group && skip && skip(o)) return; if (o.isMesh && o.userData.own && o.material.name !== 'Screen' && !Array.isArray(o.material)) { let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); const M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld); if (M.determinant() < 0) { for (const a of Object.values(g.attributes)) { const n = a.itemSize; for (let t = 0; t < a.count; t += 3) for (let q = 0; q < n; q++) { const x = a.array[(t + 1) * n + q]; a.array[(t + 1) * n + q] = a.array[(t + 2) * n + q]; a.array[(t + 2) * n + q] = x; } } } g.applyMatrix4(M); (by.get(o.material) || by.set(o.material, []).get(o.material)).push(g); gone.push(o); } for (const c of o.children.slice()) walk(c); };
   walk(group); for (const o of gone) o.removeFromParent(); for (const [m, gs] of by) { const q = new THREE.Mesh(mergeGeometries(gs), m); q.userData.own = true; q.receiveShadow = true; group.add(q); }
 }
-function cutByCentre(kit, o, f) { const c = kit.islands(o), I = o.geometry.index, X = c.X, ix = k => I ? I.getX(k) : k; return kit.cut(o, t => { let x = 0, y = 0, z = 0; for (let k = 0; k < 3; k++) { const j = ix(t * 3 + k) * 3; x += X[j] / 3; y += X[j + 1] / 3; z += X[j + 2] / 3; } return f(x, y, z); }); }
+function cutByCentre(kit, o, f, any = false) { const c = kit.islands(o), I = o.geometry.index, X = c.X, ix = k => I ? I.getX(k) : k; return kit.cut(o, t => { if (any) for (let k = 0; k < 3; k++) { const j = ix(t * 3 + k) * 3; if (f(X[j], X[j + 1], X[j + 2])) return true; } let x = 0, y = 0, z = 0; for (let k = 0; k < 3; k++) { const j = ix(t * 3 + k) * 3; x += X[j] / 3; y += X[j + 1] / 3; z += X[j + 2] / 3; } return f(x, y, z); }); }
 function buildBoot(vis, kit, B) {
   const S = THREE.MeshStandardMaterial, carpet = new S({ color: 0x2f3236, roughness: 1, envMapIntensity: 0.3, side: THREE.DoubleSide }), trim = new S({ color: 0x111214, roughness: 0.7 }), h = kit.hold(), [x0, x1] = B.x, [y0, y1] = B.y, z = B.z, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   const pl = (w, hh, x, y, zz, rx, ry) => { const q = new THREE.Mesh(new THREE.PlaneGeometry(w, hh), carpet); q.position.set(x, y, zz); q.rotation.set(rx, ry, 0); q.receiveShadow = true; h.add(q); };
