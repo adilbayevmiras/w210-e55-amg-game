@@ -6,6 +6,7 @@ import { MAPS } from './tracks.js';
 import { EngineAudio } from './audio.js';
 import { CarVisual, paintsOf } from './carvisual.js';
 import { META } from './carmeta.js';
+import { DETAIL } from './detail.js';
 import { RIMS } from './rims.js';
 import { stats } from './stats.js';
 import { WIPER } from './windscreen.js';
@@ -299,7 +300,7 @@ function selectCar(id) {
   if (models[id]) { if (GAME.track) setupSession(); buildMenu(); return; }
   loaded = false; $('start').disabled = true; $('start').textContent = 'Загрузка ' + CARS[id].name + '…'; $('loading').hidden = false; buildMenu();
   loadModel(id).then(() => { if (GAME.carId !== id) return; loaded = true; setupSession(); $('loading').hidden = true; $('start').disabled = false; $('start').textContent = GAME.started ? 'Поехали' : 'Поехали'; buildMenu(); })
-    .catch(err => showError('модель не загрузилась: ' + (err && err.message || err)));
+    .catch(err => { console.error(err && err.stack || err); showError('модель не загрузилась: ' + (err && err.message || err)); });
 }
 loadModel(GAME.carId).then(() => {
   loaded = true; setupSession();
@@ -329,8 +330,8 @@ function buildMenu() {
   $('modes').querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { GAME.mode = b.dataset.mode; buildMenu(); });
   $('weather').innerHTML = ORDER.map(id => `<button class="chip${id === GAME.weather ? ' sel' : ''}" data-wx="${id}">${WEATHER[id].name}</button>`).join('');
   $('weather').querySelectorAll('[data-wx]').forEach(b => b.onclick = () => { setWeather(b.dataset.wx, true); buildMenu(); });
-  $('modsect').hidden = $('mods').hidden = $('modnote').hidden = GAME.carId !== 'w210';
-  $('mods').innerHTML = [['bumpF', 'Передний бампер'], ['bumpR', 'Задний бампер'], ['limiter', 'Ограничитель 250'], ['damage', 'Повреждения']].map(([k, n]) => `<button class="chip${GAME.mods[k] ? ' sel' : ''}" data-mod="${k}">${n}: ${GAME.mods[k] ? 'есть' : 'нет'}</button>`).join('');
+  $('modsect').hidden = $('mods').hidden = $('modnote').hidden = GAME.carId !== 'w210' && !DETAIL[GAME.carId];
+  $('mods').innerHTML = [['bumpF', 'Передний бампер'], ['bumpR', 'Задний бампер'], ['limiter', 'Ограничитель ' + SPECS[GAME.carId].vmax], ['damage', 'Повреждения']].map(([k, n]) => `<button class="chip${GAME.mods[k] ? ' sel' : ''}" data-mod="${k}">${n}: ${GAME.mods[k] ? 'есть' : 'нет'}</button>`).join('');
   $('modnote').textContent = 'Без бамперов машина легче на 30 кг, но без переднего хуже обтекание и на скорости нос разгружается. Газ + тормоз на месте: прогрев задних шин, тёплые держат лучше.';
   $('mods').innerHTML += `<button class="chip${GAME.mods.weakBatt ? ' sel' : ''}" data-mod="weakBatt">Аккумулятор: ${GAME.mods.weakBatt ? 'убитый' : 'живой'}</button>`;
   $('mods').querySelectorAll('[data-mod]').forEach(b => b.onclick = () => { const k = b.dataset.mod; GAME.mods[k] = !GAME.mods[k]; store.set('mods210', GAME.mods); if (GAME.player) { if (k === 'weakBatt') GAME.batt = null; if (k === 'bumpF') GAME.player.lostF = false; if (k === 'bumpR') GAME.player.lostR = false; applyGarage(); } buildMenu(); });
@@ -392,7 +393,7 @@ function command(c) {
     case 'night': setNight(!GAME.night); break;
     case 'repair': repair(); break;
     case 'wash': if (washM.on) washExit(); else if (GAME.track.washSt) washEnter(); else { GAME.player.vis.dirt.wash(); toast('Помыли'); } break;
-    case 'wiper': if (!P.vis.ws?.ok) { toast('Дворники пока только на W210'); break; } GAME.wiper = WIPER[(WIPER.findIndex(w => w[0] === GAME.wiper) + 1) % WIPER.length][0]; toast('Дворник: ' + WIPER.find(w => w[0] === GAME.wiper)[1].toLowerCase()); break;
+    case 'wiper': if (!P.vis.ws?.ok) { toast('У этой машины дворников пока нет'); break; } GAME.wiper = WIPER[(WIPER.findIndex(w => w[0] === GAME.wiper) + 1) % WIPER.length][0]; toast('Дворник: ' + WIPER.find(w => w[0] === GAME.wiper)[1].toLowerCase()); break;
     case 'washer': P.vis.ws?.washer(); audio.spray('water'); setTimeout(() => audio.spray(null), 900); break;
     case 'weather': setWeather(ORDER[(ORDER.indexOf(GAME.weather) + 1) % ORDER.length]); break;
     case 'hud': {   // speed panel: full -> mini -> hidden (it can cover the road, especially from the interior camera)
@@ -435,14 +436,14 @@ function setNight(n) {
 }
 // W210 garage: bumpers on / off, speed limiter, crash damage -> the car's own copy of its numbers
 function applyGarage() {
-  const P = GAME.player; if (!P || GAME.carId !== 'w210') return; const v = P.vis, M = GAME.mods;
+  const P = GAME.player; if (!P || !P.vis.dmg) return; const v = P.vis, M = GAME.mods;
   v.setBumper('F', M.bumpF && !P.lostF); v.setBumper('R', M.bumpR && !P.lostR);
-  P.car.spec = applyMods(SPECS.w210, { bumpF: v.bumpers.F.on, bumpR: v.bumpers.R.on, limiter: M.limiter, rim: GAME.rim }, v.dmg.state);
+  P.car.spec = applyMods(SPECS[GAME.carId], { bumpF: v.bumpers.F.on, bumpR: v.bumpers.R.on, limiter: M.limiter, rim: GAME.carId === 'w210' ? GAME.rim : 'stock' }, v.dmg.state);
 }
 function crash(e, cxw, cyw, nx, ny, dv) {   // world contact point, push direction (away from the obstacle), closing speed
-  const d = e.vis.dmg; if (!d || e.isBot || !GAME.mods.damage || dv < 1.8 || (e.crashT || 0) > GAME.simT) return; e.crashT = GAME.simT + 0.12;
+  const d = e.vis.dmg, hx = e.vis.meta ? [e.vis.meta.box[0] + 0.12, e.vis.meta.box[1] - 0.12] : [-2.3, 2.3]; if (!d || e.isBot || !GAME.mods.damage || dv < 1.8 || (e.crashT || 0) > GAME.simT) return; e.crashT = GAME.simT + 0.12;
   const c = e.car, co = Math.cos(c.yaw), s = Math.sin(c.yaw), rx = cxw - c.x, ry = cyw - c.y, x = rx * co + ry * s + c.spec.cgx, y = -rx * s + ry * co;
-  const sev = d.hit(Math.max(-2.3, Math.min(2.3, x)), -Math.max(-0.9, Math.min(0.9, y)), nx * co + ny * s, -(-nx * s + ny * co), dv); if (!sev) return;
+  const sev = d.hit(Math.max(hx[0], Math.min(hx[1], x)), -Math.max(-0.9, Math.min(0.9, y)), nx * co + ny * s, -(-nx * s + ny * co), dv); if (!sev) return;
   const fl = worldVel(c), fling = { x: fl[0] * 0.4 + nx * 2, z: -(fl[1] * 0.4 + ny * 2) };
   if (d.state.front > 0.7 && e.vis.bumpers.F.on) { e.lostF = true; e.vis.setBumper('F', false, fling); toast('Передний бампер оторвало'); }
   if (d.state.rear > 0.7 && e.vis.bumpers.R.on) { e.lostR = true; e.vis.setBumper('R', false, fling); toast('Задний бампер оторвало'); }
@@ -450,14 +451,14 @@ function crash(e, cxw, cyw, nx, ny, dv) {   // world contact point, push directi
 }
 // battery (W210): lamps on at idle drain it, driving charges it, frost takes a part away; below 30 % the engine misfires, smokes and lights the CHECK lamp
 function battery(dt) {
-  const P = GAME.player, car = P.car; if (GAME.carId !== 'w210' || dt <= 0) return; if (GAME.batt == null) GAME.batt = GAME.mods.weakBatt ? 24 : 100;
+  const P = GAME.player, car = P.car; if (!P.vis.dmg || dt <= 0) return; if (GAME.batt == null) GAME.batt = GAME.mods.weakBatt ? 24 : 100;
   const load = (GAME.lights ? 1 : 0) + (GAME.high ? 0.6 : 0) + (GAME.fog ? 0.6 : 0) + (GAME.hazard || GAME.ind ? 0.2 : 0) + 0.25, gen = Math.max(0, Math.min(1, (car.rpm - 750) / 1100)) * 2.8, cold = weather.id === 'snow' ? 1.6 : weather.id === 'ice' ? 1.25 : 1;
   const top = GAME.mods.weakBatt ? 26 : weather.id === 'snow' ? 82 : 100; GAME.batt = Math.max(4, Math.min(top, GAME.batt + (gen - load * cold) * 0.16 * dt));
   const miss = GAME.batt < 30 ? Math.min(1, (30 - GAME.batt) / 14) : 0; if (miss > 0 && !(car.misfire > 0)) toast('Аккумулятор садится: чек, машина троит'); car.misfire = miss;
-  const co = Math.cos(car.yaw), s = Math.sin(car.yaw), ex = car.x - co * 2.55 + s * 0.42, ey = car.y - s * 2.55 - co * 0.42;   // left-hand twin pipes
+  const co = Math.cos(car.yaw), s = Math.sin(car.yaw), E = P.vis.det ? [P.vis.det.ex[0] - car.spec.cgx, -P.vis.det.ex[1]] : [-2.55, -0.42], ex = car.x + co * E[0] - s * E[1], ey = car.y + s * E[0] + co * E[1];   // left-hand twin pipes
   const rate = miss > 0 ? 7 + 16 * miss * (0.4 + P.ctl.thr) : cold > 1 && car.speed < 6 ? 2.5 : 0; if (rate && gfx.q !== 'low') smoke.emit(14, dt, rate, ex, -ey, (car.vx * co - car.vy * s) * 0.5 - co * 1.2, -((car.vx * s + car.vy * co) * 0.5 - s * 1.2));
 }
-function repair() { const P = GAME.player; if (!P.vis.dmg) { toast('Повреждения пока только на W210'); return; } P.lostF = P.lostR = false; GAME.batt = null; GAME.mods.weakBatt = false; store.set('mods210', GAME.mods); P.vis.dirt.wash(); P.vis.dmg.repair(); for (const b of Object.values(P.vis.bumpers)) if (b.fly) { b.on = false; b.fly = null; } applyGarage(); toast('Машина как новая'); }
+function repair() { const P = GAME.player; if (!P.vis.dmg) { toast('У этой машины повреждений пока нет'); return; } P.lostF = P.lostR = false; GAME.batt = null; GAME.mods.weakBatt = false; store.set('mods210', GAME.mods); P.vis.dirt.wash(); P.vis.dmg.repair(); for (const b of Object.values(P.vis.bumpers)) if (b.fly) { b.on = false; b.fly = null; } applyGarage(); toast('Машина как новая'); }
 // overcast light, fog and grip for the chosen weather
 function applyWeatherToCars() { smoke.setSpray(weather.id === 'snow' || weather.id === 'rain' ? weather.id : null); for (const e of GAME.ents) { e.car.env = weather.env; e.car.dig.fill(0); e.car.depth.fill(0); if (e.ai && weather.id !== 'clear') { const k = weather.env.mu * 0.9; e.ai.latG = (e.ai.latG0 = e.ai.latG0 || e.ai.latG) * k; e.ai.brakeG = (e.ai.brakeG0 = e.ai.brakeG0 || e.ai.brakeG) * k; } else if (e.ai && e.ai.latG0) { e.ai.latG = e.ai.latG0; e.ai.brakeG = e.ai.brakeG0; } } }
 function setWeather(id, quiet) {
@@ -775,6 +776,7 @@ function frame(now) {
   fpsAcc += raw; fpsN++; if (fpsAcc > 0.5) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
   if (!loaded || !GAME.track) { if (!GAME.noDraw) renderer.render(scene, camera); return; }
   if (GAME.paused || !GAME.started) dt = 0;
+  const NV = GAME.player.vis; if (NV.drawScreens && GAME.track.drawMinimap && ((GAME.navN = (GAME.navN || 0) + 1) % 24 === 1 || !NV.navCanvas)) { NV.navCanvas = NV.navCanvas || Object.assign(document.createElement('canvas'), { width: 384, height: 384 }); GAME.track.drawMinimap(NV.navCanvas.getContext('2d'), GAME.ents, 384, null); }
   if (dt > 0) { tick(dt); battery(dt); const w = GAME.player.vis.ws; if (w && w.ok) { w.mode = GAME.wiper; w.update(dt, GAME.player.car, weather.env, GAME.night, k => audio.wiper(k)); } }
   const P = GAME.player, car = P.car, tr = GAME.track;
   // indicators auto-cancel after the turn
@@ -1050,7 +1052,7 @@ window.__game = {
       result: GAME.result ? { bot: GAME.result.winner.isBot, t: GAME.result.t } : null, falseStart: !!GAME.falseStart };
   },
   start() { startGame(); },
-  dirt(v) { GAME.player.vis.dirt.amount = v; GAME.player.vis.ws?.setDirt(v * 0.9); }, wiper(m) { GAME.wiper = m; }, ws: () => GAME.player.vis.ws, batt(v) { if (v != null) GAME.batt = v; return GAME.batt; }, noDraw(v) { GAME.noDraw = v; }, wash: { enter: () => washEnter(), exit: () => washExit(), mode: washM, step(dt) { washM.camera(camera, GAME.player.car, 0); washM.update(dt, camera, audio); }, st: () => GAME.track.washSt, aim(x, y, on = true) { washM.aim = [x, y]; washM.ptr = on ? { p: [x, y], spray: true, last: [0, 0] } : null; } }, setMods(o) { Object.assign(GAME.mods, o); applyGarage(); }, repair, crashTest(x, y, nx, ny, dv) { const c = GAME.player.car, a = Math.cos(c.yaw), b = Math.sin(c.yaw); GAME.player.crashT = 0; crash(GAME.player, c.x + x * a - y * b, c.y + x * b + y * a, nx * a - ny * b, nx * b + ny * a, dv); }, track: () => GAME.track, setRim(id) { GAME.rim = id; GAME.player.vis.setRims(id); }, setCam(i) { GAME.cam = i; GAME.look = null; }, setWeather(id) { setWeather(id, true); }, weather, look(o) { GAME.look = o; },
+  dirt(v) { GAME.player.vis.dirt.amount = v; GAME.player.vis.ws?.setDirt(v * 0.9); }, wiper(m) { GAME.wiper = m; }, ws: () => GAME.player.vis.ws, vis: () => GAME.player.vis, batt(v) { if (v != null) GAME.batt = v; return GAME.batt; }, noDraw(v) { GAME.noDraw = v; }, wash: { enter: () => washEnter(), exit: () => washExit(), mode: washM, step(dt) { washM.camera(camera, GAME.player.car, 0); washM.update(dt, camera, audio); }, st: () => GAME.track.washSt, aim(x, y, on = true) { washM.aim = [x, y]; washM.ptr = on ? { p: [x, y], spray: true, last: [0, 0] } : null; } }, setMods(o) { Object.assign(GAME.mods, o); applyGarage(); }, repair, crashTest(x, y, nx, ny, dv) { const c = GAME.player.car, a = Math.cos(c.yaw), b = Math.sin(c.yaw); GAME.player.crashT = 0; crash(GAME.player, c.x + x * a - y * b, c.y + x * b + y * a, nx * a - ny * b, nx * b + ny * a, dv); }, track: () => GAME.track, setRim(id) { GAME.rim = id; GAME.player.vis.setRims(id); }, setCam(i) { GAME.cam = i; GAME.look = null; }, setWeather(id) { setWeather(id, true); }, weather, look(o) { GAME.look = o; },
   // video capture: stop the animation loop and render frames at a fixed time step, at full resolution, without the HUD
   manual(on) { GAME.manual = on; document.body.classList.toggle('rec', on); if (on) gfx.setScale(1); else { last = performance.now(); requestAnimationFrame(frame); } }, frameAt(t) { frame(t); }, setAuto(on) { GAME.autoPlayer = on; },
   net: () => ({ active: net.active, code: net.code, isHost: net.isHost, id: net.id, roster: net.roster(), session: mp.session, fins: [...mp.fins.values()],

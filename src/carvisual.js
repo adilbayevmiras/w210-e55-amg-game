@@ -6,6 +6,7 @@ import { META } from './carmeta.js';
 import { Dirt } from './dirt.js';
 import { Windscreen } from './windscreen.js';
 import { Damage } from './damage.js';
+import { DETAIL, detailCar } from './detail.js';
 import { RIMS, fitment, rimGeometry, brakeGeometry, tyreGeometry, tyreMaterials, discTexture, flange } from './rims.js';
 
 const BEAM_ANGLE = 0.5; const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -63,7 +64,7 @@ const PAINTS_BY = {
   maybach: [['Obsidianschwarz', 0x0f1012], ['Diamantweiß', 0xeceeee], ['High-Tech Silber', 0xb3b7bb], ['Smaragdgrün', 0x1d3b2e], ['Rubellitrot', 0x5e0f1c]],
 };
 // live instrument clusters drawn over the model's own screen: centre and facing (three.js car frame), size in metres
-const DASH = { x7: { c: [0.555, 1.06, -0.389], n: [-0.893, 0.451, 0.002], w: 0.29, h: 0.11, style: 'bmw' } };
+const DASH = {};
 export const paintsOf = id => PAINTS_BY[id] ? PAINTS_BY[id].map(([name, hex], i) => ({ id: PAINTS[i].id, name, hex })) : PAINTS;
 
 const WPOS = SPECS.w210.wpos;   // W210 wheel offsets from CG (physics frame); every car carries its own in spec.wpos
@@ -84,7 +85,7 @@ export class CarVisual {
     const satinMetal = new S({ color: 0xb9bfc6, metalness: 0.9, roughness: 0.28, envMapIntensity: 1.3 });
     const rimMat = new P({ color: 0xc6cacf, metalness: 1, roughness: 0.22, clearcoat: 0.5, clearcoatRoughness: 0.1, envMapIntensity: 1.4 });
     const windowGlass = new P({ color: 0x24332f, transparent: true, opacity: 0.26, roughness: 0.03, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.02, envMapIntensity: 0.9, depthWrite: false });   // light green-tinted factory glass: the cabin is visible
-    this.L.fog.push(glassFog); this.glassMats = [glassHead, glassTail, glassFog, windowGlass]; this.metalMats = [chromeRefl, satinMetal, rimMat];
+    this.windowGlass = windowGlass; this.L.fog.push(glassFog); this.glassMats = [glassHead, glassTail, glassFog, windowGlass]; this.metalMats = [chromeRefl, satinMetal, rimMat];
     const headParts = [];
     if (this.kind === 'gt3') this.materialsGT3(m, lampMat, { glassHead, windowGlass, rimMat });
     else if (this.meta) this.materialsGeneric(m, { windowGlass, paint });
@@ -135,6 +136,7 @@ export class CarVisual {
     this.buildContactShadow();
     this.centreWheels();
     if (this.meta) this.fixTyres();
+    const det = this.road = isW || !!DETAIL[this.kind]; if (det && !isW) { detailCar(this); this.plates = null; this.buildPlates(); if (this.plates) { if (this.plates[0]) this.parts.Trunk.attach(this.plates[0]); if (this.plates[1]) this.bumpers.F.g.attach(this.plates[1]); } this.dmg = new Damage(this); }
     this.assignMirrors();
     if (isW) this.setRims('stock');
     if (this.kind === 'gt3') this.buildDashGT3();
@@ -158,9 +160,9 @@ export class CarVisual {
       this.beam.position.set(bx, by, 0); this.beam.target.position.set(45, by, 0);
       this.beam.castShadow = true; this.beam.shadow.mapSize.set(512, 512); this.beam.shadow.camera.near = 0.3; this.beam.shadow.camera.far = 300; this.beam.shadow.bias = -0.002;
       this.beam.map = beamLow; this.root.add(this.beam, this.beam.target);
-      if (isW) {
+      if (det) {
         wLow = wLow || roadBeam('low'); wHigh = wHigh || roadBeam('high'); wFog = wFog || roadBeam('fog');
-        this.beam.decay = 1; this.beam.penumbra = 0.25; this.beam.position.set(2.32, LAMP_H, 0); this.beam.target.position.set(45, LAMP_H, 0); this.beam.map = wLow.tex;
+        this.beam.decay = 1; this.beam.penumbra = 0.25; const fx = isW ? 2.32 : bx; this.beam.position.set(fx, LAMP_H, 0); this.beam.target.position.set(45, LAMP_H, 0); this.beam.map = wLow.tex; if (!isW) this.beam.color.setHex(0xf3f6ff);   // LED
       }
       // light shafts in the air in front of the headlamps (additive, view-angle faded)
       const coneMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
@@ -170,10 +172,10 @@ export class CarVisual {
       this.coneMat = coneMat;
       for (const c of this.lampCenters.low) { const cg = new THREE.ConeGeometry(4.2, 26, 24, 1, true); cg.translate(0, -13, 0); const cm = new THREE.Mesh(cg, coneMat); cm.position.set(c.x + 0.05, c.y, c.z); cm.rotation.z = Math.PI / 2 - 0.035; cm.renderOrder = 2; cm.frustumCulled = false; this.root.add(cm); }
       // front fog lamps light the road close ahead
-      if (isW) this.fogLight = new THREE.SpotLight(0xffe9b8, 0, 45, FOG_ANGLE, 0.15, 1);
-      if (this.fogLight) this.fogLight.position.set(2.36, FOG_H, 0); if (this.fogLight) { this.fogLight.map = wFog.tex; this.fogLight.target.position.set(14, FOG_H, 0); this.root.add(this.fogLight, this.fogLight.target); }
+      if (det) this.fogLight = new THREE.SpotLight(isW ? 0xffe9b8 : 0xf3f6ff, 0, 45, FOG_ANGLE, 0.15, 1);
+      if (this.fogLight) this.fogLight.position.set(isW ? 2.36 : this.meta.box[1] - 0.05, FOG_H, 0); if (this.fogLight) { this.fogLight.map = wFog.tex; this.fogLight.target.position.set(14, FOG_H, 0); this.root.add(this.fogLight, this.fogLight.target); }
     }
-    if (isW) this.ws = new Windscreen(this);
+    if (det) this.ws = new Windscreen(this, isW ? null : { glass: this.glassFront, arms: this.det.arms });
     this.dirt = new Dirt(this);
     this.revLight = new THREE.PointLight(0xffffff, 0, 7, 2); this.revLight.position.set(this.meta ? this.meta.box[0] - 0.15 : this.kind === 'gt3' ? -2.45 : -2.6, 0.75, 0); this.root.add(this.revLight);
     Object.assign(this, { pitch: 0, roll: 0, dp: 0, dr: 0, doorA: 0, trunkA: 0, doors: false, trunk: false, skidLast: [null, null, null, null] });
@@ -542,13 +544,13 @@ export class CarVisual {
     g.fillStyle = '#f7f7f4'; g.fillRect(0, 0, 1040, 224); g.strokeStyle = '#111'; g.lineWidth = 10; g.strokeRect(8, 8, 1024, 208);
     g.fillStyle = '#00afca'; g.fillRect(20, 20, 130, 184); g.fillStyle = '#fec50c'; g.beginPath(); g.arc(85, 82, 34, 0, 7); g.fill();
     g.fillStyle = '#fff'; g.font = 'bold 54px Arial'; g.textAlign = 'center'; g.fillText('KZ', 85, 186);
-    g.fillStyle = '#111'; g.font = 'bold 150px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('555 AMG', 520, 116);
+    g.fillStyle = '#111'; g.font = 'bold 150px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(this.det ? this.det.plate : '555 AMG', 520, 116);
     g.fillRect(860, 20, 6, 184); g.font = 'bold 110px Arial'; g.fillText('01', 950, 118);
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35, metalness: 0.1 });
     const rc = new THREE.Raycaster(), meshes = []; this.root.traverse(o => { if (o.isMesh && o.visible && !o.material.transparent) meshes.push(o); });
     const body = this.parts.Body || this.root, inv = new THREE.Matrix4().copy(body.matrixWorld).invert();
-    for (const [x0, y, dir] of [[-3.5, 0.78, 1], [3.5, 0.42, -1]]) {
+    for (const [x0, y, dir] of this.det ? (this.det.plateY ? [[-3.5, this.det.plateY[1], 1], [3.5, this.det.plateY[0], -1]] : []) : [[-3.5, 0.78, 1], [3.5, 0.42, -1]]) {
       rc.set(new THREE.Vector3(x0, y, 0), new THREE.Vector3(dir, 0, 0)); rc.far = 2;
       const hit = rc.intersectObjects(meshes, false)[0]; if (!hit) continue;
       const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.112), mat); pl.position.copy(hit.point.clone().add(new THREE.Vector3(-dir * 0.006, 0, 0)).applyMatrix4(inv)); pl.rotation.y = dir > 0 ? -Math.PI / 2 : Math.PI / 2; body.add(pl);
@@ -694,6 +696,8 @@ export class CarVisual {
       this.speedNeedle.rotation.z = (114 - 228 * this.gaugeV / 260) * Math.PI / 180; this.revNeedle.rotation.z = (120 - 240 * this.gaugeR / 7) * Math.PI / 180;
       this.engT = Math.min(87, (this.engT ?? 40) + dt * (0.25 + car.rpm / 6000)); this.fuelNeedle.rotation.z = (-124 + 98 * Math.max(0.05, 0.78 - car.odo / 500000)) * Math.PI / 180; this.tempNeedle.rotation.z = (124 - 98 * (this.engT - 40) / 120) * Math.PI / 180;
     }
+    if (this.drawScreens && (this.scrT += dt) > 0.066) { this.drawScreens(this, car, { lights, high, fog, hand: car.hand, thr: car.thr, temp: car.env && car.env.temp, engine: car.misfire > 0 || (this.dmg && this.dmg.state.front > 0.6) }, this.scrT); this.scrT = 0; if (this.ambient) this.ambient.color.setHex(night ? 0x2f86ff : 0x0d2440); }
+    if (this.domeLamp) this.domeLamp.intensity = this.doorA > 0.05 ? 0.9 : night ? 0.10 : 0;
     this.dirt.update(car, dt, this.root);
     if (dt > 0 && car.misfire > 0) { const j = car.misfire * 0.0035 * Math.max(0.25, 1 - car.speed / 12); this.roll += (Math.random() - 0.5) * j; this.pitch += (Math.random() - 0.5) * j * 0.5; }   // the body shivers on an uneven idle
     if (dt > 0) this.updateDebris(dt);
@@ -702,8 +706,8 @@ export class CarVisual {
     if (this.trunk && car.speed > 2.5) this.trunk = false;
     this.doorA += ((this.doors ? 1 : 0) - this.doorA) * Math.min(1, dt * 3.5);
     this.trunkA += ((this.trunk ? 1 : 0) - this.trunkA) * Math.min(1, dt * 2.5);
-    const ease = x => x * x * (3 - 2 * x), da = ease(this.doorA) * 1.15, ta = ease(this.trunkA) * (this.lidParts ? 1.25 : 0.9);
-    if (this.bootBox) { this.bootBox.visible = this.trunkA > 0.01; this.bootLamp.intensity = this.trunkA > 0.05 ? 0.5 : 0; }
+    const ease = x => x * x * (3 - 2 * x), da = ease(this.doorA) * 1.15, ta = ease(this.trunkA) * (this.lidAngle || (this.lidParts ? 1.25 : 0.9));
+    if (this.bootBox) { this.bootBox.visible = this.trunkA > 0.01; if (this.bootLamp) this.bootLamp.intensity = this.trunkA > 0.05 ? 0.5 : 0; }
     if (P.Door_LF) P.Door_LF.rotation.y = -da; if (P.Door_LR) P.Door_LR.rotation.y = -da * 0.95;
     if (P.Door_RF) P.Door_RF.rotation.y = da; if (P.Door_RR) P.Door_RR.rotation.y = da * 0.95;
     if (P.Trunk) P.Trunk.rotation.z = -ta;
@@ -753,7 +757,7 @@ export class CarVisual {
         if (rate > 0.5) {
           const wp = SP.wpos, wx = car.x + wp[i][0] * cy - wp[i][1] * sy, wy = car.y + wp[i][0] * sy + wp[i][1] * cy;
           const gvx = car.vx * cy - car.vy * sy, gvy = car.vx * sy + car.vy * cy;
-          this.smoke.emit(this.smokeKey * 4 + i, dt, Math.min(rate, 120), wx, -wy, gvx, -gvy);
+          this.smoke.emit(this.smokeKey * 4 + i, dt, Math.min(rate * 0.55, 50), wx, -wy, gvx, -gvy);
         }
       }
     }

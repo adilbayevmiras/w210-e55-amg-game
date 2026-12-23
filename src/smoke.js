@@ -3,14 +3,18 @@
 // grows, slows down by air drag and fades out — the way burnout smoke behaves.
 import * as THREE from 'three';
 
+// billow texture: alpha = cloud density with ragged edges, red = light from above (thick underside is darker)
 function puffTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
-  const grd = g.createRadialGradient(64, 64, 4, 64, 64, 62);
-  grd.addColorStop(0, 'rgba(255,255,255,0.9)'); grd.addColorStop(0.45, 'rgba(255,255,255,0.45)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
-  // a little cloudy structure
-  for (let i = 0; i < 40; i++) { const x = 30 + Math.random() * 68, y = 30 + Math.random() * 68, r = 6 + Math.random() * 16; const gg = g.createRadialGradient(x, y, 0, x, y, r); gg.addColorStop(0, 'rgba(255,255,255,0.18)'); gg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gg; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
-  const t = new THREE.CanvasTexture(c); return t;
+  const N = 128, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'), im = g.createImageData(N, N);
+  const G = 33, lat = new Float32Array(G * G).map(() => Math.random()), sm = t => t * t * (3 - 2 * t);
+  const vn = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = sm(x - xi), fy = sm(y - yi), L = (i, j) => lat[(((j % G) + G) % G) * G + (((i % G) + G) % G)]; return (L(xi, yi) * (1 - fx) + L(xi + 1, yi) * fx) * (1 - fy) + (L(xi, yi + 1) * (1 - fx) + L(xi + 1, yi + 1) * fx) * fy; };
+  const fbm = (x, y) => 0.5 * vn(x, y) + 0.27 * vn(x * 2.1 + 5, y * 2.1) + 0.15 * vn(x * 4.3, y * 4.3 + 9) + 0.08 * vn(x * 8.7, y * 8.7);
+  const den = (x, y) => { const r = Math.hypot(x - 0.5, y - 0.5) * 2, f = fbm(x * 4.5, y * 4.5); return Math.max(0, Math.min(1, (1 - r) * 1.5 + (f - 0.56) * 3.0)) * Math.max(0, Math.min(1, (1 - r) * 4)); };
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const x = (i + 0.5) / N, y = (j + 0.5) / N, d = den(x, y), lit = 0.62 + 1.5 * (d - den(x, Math.max(0, y - 0.07))) + 0.25 * (1 - y), k = (j * N + i) * 4;
+    im.data[k] = im.data[k + 1] = im.data[k + 2] = 255 * Math.max(0.25, Math.min(1, lit)); im.data[k + 3] = 255 * d;
+  }
+  g.putImageData(im, 0, 0); return new THREE.CanvasTexture(c);
 }
 
 export class Smoke {
@@ -25,21 +29,22 @@ export class Smoke {
     g.setAttribute('ipos', ia(this.p, 3)); g.setAttribute('isize', ia(this.size, 1)); g.setAttribute('ialpha', ia(this.alpha, 1)); g.setAttribute('irot', ia(this.rot, 1));
     g.instanceCount = max;
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: puffTexture() }, tint: { value: new THREE.Color(0x9ea3a9) }, light: { value: 1.0 } },
-      vertexShader: `attribute vec3 ipos; attribute float isize; attribute float ialpha; attribute float irot; varying float vA; varying vec2 vUv; varying float vShade;
+      uniforms: { map: { value: puffTexture() }, tint: { value: new THREE.Color(0xb9bdc2) }, light: { value: 1.0 } },
+      vertexShader: `attribute vec3 ipos; attribute float isize; attribute float ialpha; attribute float irot; varying float vA; varying vec2 vUv; varying float vShade; varying float vH;
         void main(){ vec4 mv = modelViewMatrix * vec4(ipos, 1.0); float s = sin(irot), c = cos(irot);
           vec2 q = mat2(c, -s, s, c) * position.xy * isize; mv.xy += q;
           float d = -mv.z; vA = ialpha * smoothstep(0.8, 4.0, d);          // fade puffs at the lens so smoke never whites out the screen
-          vShade = 0.72 + 0.3 * clamp(position.y + 0.5, 0.0, 1.0);          // lit from above, darker underneath
-          vUv = uv; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform sampler2D map; uniform vec3 tint; uniform float light; varying float vA; varying vec2 vUv; varying float vShade;
-        void main(){ vec4 t = texture2D(map, vUv); float a = t.a * vA; if (a < 0.004) discard; gl_FragColor = vec4(tint * vShade * light, a); }`,
+          vShade = (0.72 + 0.3 * clamp(position.y + 0.5, 0.0, 1.0)) * (0.80 + 0.42 * fract(float(gl_InstanceID) * 0.618));          // lit from above, darker underneath
+          vH = ipos.y + q.y; vUv = uv; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform sampler2D map; uniform vec3 tint; uniform float light; varying float vA; varying vec2 vUv; varying float vShade; varying float vH;
+        void main(){ vec4 t = texture2D(map, vUv); float a = t.a * vA * smoothstep(-0.05, 0.45, vH); if (a < 0.004) discard;   // fades into the ground instead of being cut by it
+          gl_FragColor = vec4(tint * vShade * light * (0.42 + 0.95 * t.r), a); }`,
       transparent: true, depthWrite: false,
     });
     this.points = new THREE.Mesh(g, this.mat); this.points.frustumCulled = false; this.points.renderOrder = 5; scene.add(this.points);
     this.acc = new Float32Array(16);
   }
-  setNight(n) { this.night = n; const s = this.spray; this.mat.uniforms.tint.value.set(s === 'snow' ? (n ? 0x4a5564 : 0xe6ecf3) : s === 'rain' ? (n ? 0x2a3038 : 0xaab4be) : n ? 0x2c3036 : 0x9ea3a9); }
+  setNight(n) { this.night = n; const s = this.spray; this.mat.uniforms.tint.value.set(s === 'snow' ? (n ? 0x4a5564 : 0xe6ecf3) : s === 'rain' ? (n ? 0x2a3038 : 0xaab4be) : n ? 0x2c3036 : 0xb9bdc2); }
   setSpray(s) { this.spray = s; this.setNight(this.night); }   // the same puffs serve as snow dust and water spray
   setViewport() {}
   // emit for wheel k (0..): rate in puffs/s, at world pos (x,y,z three coords) with ground velocity (vx,vz)
@@ -50,7 +55,7 @@ export class Smoke {
       const i = this.head; this.head = (this.head + 1) % this.max;
       this.p[i * 3] = x + (Math.random() - 0.5) * 0.25; this.p[i * 3 + 1] = 0.15 + Math.random() * 0.1; this.p[i * 3 + 2] = z + (Math.random() - 0.5) * 0.25;
       this.v[i * 3] = vx * 0.35 + (Math.random() - 0.5) * 1.2; this.v[i * 3 + 1] = 0.35 + Math.random() * 0.5; this.v[i * 3 + 2] = vz * 0.35 + (Math.random() - 0.5) * 1.2;
-      this.age[i] = 0; this.life[i] = 2.6 + Math.random() * 1.8; this.rot[i] = Math.random() * 6.28;
+      this.age[i] = 0; this.life[i] = 2.6 + Math.random() * 1.8; this.rot[i] = (Math.random() - 0.5) * 1.6;
     }
   }
   update(dt) {
@@ -63,8 +68,8 @@ export class Smoke {
       this.v[i * 3] *= drag; this.v[i * 3 + 2] *= drag; this.v[i * 3 + 1] = this.v[i * 3 + 1] * Math.exp(-0.8 * dt) + 0.05 * dt;
       this.p[i * 3] += this.v[i * 3] * dt; this.p[i * 3 + 1] += this.v[i * 3 + 1] * dt; this.p[i * 3 + 2] += this.v[i * 3 + 2] * dt;
       this.size[i] = 0.7 + 4.6 * Math.sqrt(t);
-      this.alpha[i] = 0.5 * Math.min(1, t * 6) * Math.pow(1 - t, 1.6);
-      this.rot[i] += dt * 0.3;
+      this.alpha[i] = (this.spray ? 0.2 : 0.34) * Math.min(1, t * 6) * Math.pow(1 - t, 1.5);
+      this.rot[i] += dt * (i % 2 ? 0.22 : -0.22);
     }
     this.live = live;
     const g = this.points.geometry;

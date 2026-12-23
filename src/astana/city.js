@@ -524,9 +524,9 @@ const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alph
     tiled(this.group, poleG, poleM, items, set, { receive: false, lod: 1100, lodList: this.lod });
     tiled(this.group, new THREE.BoxGeometry(0.9, 0.18, 0.4).translate(2.5, 9.8, 0), this.lampMat, items, set, { shadow: false, receive: false, lod: 2500, lodList: this.lod });
     items.forEach(t => this.addCollider({ t: 'c', x: t.x, y: t.y, r: 0.2 }));
-    const pc = document.createElement('canvas'); pc.width = pc.height = 128; const pg = pc.getContext('2d'); const gr = pg.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,214,150,1)'); gr.addColorStop(0.45, 'rgba(255,190,110,0.45)'); gr.addColorStop(1, 'rgba(255,170,90,0)'); pg.fillStyle = gr; pg.fillRect(0, 0, 128, 128);
-    this.poolMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(pc), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
-    this.poolMat.map.colorSpace = THREE.SRGBColorSpace; this.pools = [];
+    const pc = document.createElement('canvas'); pc.width = pc.height = 128; const pg = pc.getContext('2d'); const gr = pg.createRadialGradient(64, 64, 0, 64, 64, 64); for (let i = 0; i <= 16; i++) { const t = i / 16, v = Math.pow(0.5 + 0.5 * Math.cos(Math.PI * t), 1.35); gr.addColorStop(t, `rgba(255,232,200,${v})`); } pg.fillStyle = '#000'; pg.fillRect(0, 0, 128, 128); pg.fillStyle = gr; pg.fillRect(0, 0, 128, 128);
+    this.poolMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(pc), color: new THREE.Color(5, 5, 5), transparent: true, opacity: 1, fog: false, toneMapped: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });   // brightens the asphalt itself (texture and markings stay visible) instead of painting a flat patch over it
+    this.poolMat.map.colorSpace = THREE.SRGBColorSpace; this.poolMat.visible = false; this.pools = [];
     tiled(this.group, new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2).translate(3.2, 0.08, 0), this.poolMat, items, set, { shadow: false, receive: false, lod: 900, lodList: this.lod });
     this.lampCount = N;
   }
@@ -685,7 +685,7 @@ const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alph
     this.night = n;
     if (this.facade) this.facade.userData.night.value = n ? 1 : 0;
     if (this.lampMat) this.lampMat.emissiveIntensity = n ? 4.5 : 0;
-    if (this.poolMat) { this.poolMat.opacity = n ? 0.32 : 0; this.poolMat.visible = n; }
+    if (this.poolMat) { this.poolMat.visible = n; }
     if (this.jetMat) this.jetMat.emissiveIntensity = n ? 1.2 : 0;
     for (const m of this.signs || []) m.emissiveIntensity = n ? 2.2 : 0.4;
     const M = landmarkMaterials();

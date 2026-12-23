@@ -199,7 +199,7 @@ export function facadeMaterial() {
       if (base > 1.0) vStyle.x = -vStyle.x - 1.0;`);
     sh.fragmentShader = 'uniform float uNight; uniform sampler2D uSigns; varying vec4 vStyle; varying vec4 vUW; varying vec3 vFN;\nfloat h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n' + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float side = step(abs(vFN.y), 0.5), up = step(0.5, vFN.y), topPart = step(vStyle.x, -0.5), seed = abs(vStyle.x);
+        float side = step(abs(vFN.y), 0.5), up = step(0.5, vFN.y), topPart = step(vStyle.x, -0.5), seed = floor(abs(vStyle.x) * 32.0 + 0.5) / 32.0;
         float glassy = step(0.55, vStyle.y), kind = floor(fract(seed * 0.377) * 3.0), H = vUW.w, y = vUW.y, u = vUW.x, W = vUW.z;
         vec2 dSx = vec2(dFdx(vUW.x) / 23.5, dFdx(vUW.y) / 6.6), dSy = vec2(dFdy(vUW.x) / 23.5, dFdy(vUW.y) / 6.6);
         float shop = (1.0 - topPart) * step(0.42, fract(seed * 0.731) + glassy * 0.35), g0 = mix(1.2, 4.6, shop) * (1.0 - topPart);
