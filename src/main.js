@@ -476,8 +476,9 @@ function weatherLight() {
   else if (w === 'snow') { F.color.set(0x141a26); hemi.intensity = 0.11; }
   if (dull) { F.near = Math.min(F.near, w === 'snow' ? 40 : 90); F.far = Math.min(F.far, w === 'snow' ? 750 : 1500); stars.visible = false; }
 }
+function applyLod() { if (GAME.track) GAME.track.lodK = (gfx.q === 'low' ? 0.7 : 1) * (GAME.dyn?.lod ?? 1); }
 function applyView() {
-  const v = GAME.track.view; ground.visible = !GAME.track.ownGround; const vd = { ultra: 9000, high: 7000, medium: 4000, low: 2200 }[gfx.q] || 7000; GAME.track.lodK = gfx.q === 'low' ? 0.6 : 1; GAME.viewFar = v ? Math.min(v.far, vd + 1000) : 3000; GAME.track.viewDist = vd;
+  const v = GAME.track.view; ground.visible = !GAME.track.ownGround; const vd = { ultra: 9000, high: 7000, medium: 4000, low: 2400 }[gfx.q] || 7000; applyLod(); GAME.viewFar = v ? Math.min(v.far, vd + 1000) : 3000; GAME.track.viewDist = vd;
   sky.scale.setScalar(v ? 4 : 1); stars.scale.setScalar(v ? 4 : 1);
   gfx.sky.scale.setScalar(GAME.viewFar * 1.05); clouds.scale.setScalar(GAME.viewFar * 0.82); setNight(GAME.night);
 }
@@ -578,7 +579,7 @@ function updateCamera(dt, t) {
 }
 
 // ---------- minimap ----------
-let mm = null;
+let mm = null; GAME.mmN = 0;
 function buildMinimap() {
   const el = $('minimap');
   if (GAME.track.drawMinimap) { el.hidden = false; mm = { city: true }; return; }
@@ -589,7 +590,7 @@ function buildMinimap() {
   mm = { path, tf: (x, y) => [10 + (x - x0) * S + (110 - (x1 - x0) * S) / 2, 10 + (y1 - y) * S + (110 - (y1 - y0) * S) / 2] };
 }
 function drawMinimap() {
-  if (!mm) return; const g = $('minimap').getContext('2d');
+  if (!mm || GAME.mmN++ % 3) return; const g = $('minimap').getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0);
   if (mm.city) { GAME.track.drawMinimap(g, GAME.ents.concat(mpDots()), 130, GAME.tour && !GAME.tour.done ? TOUR[GAME.tour.i] : null); return; }
   g.clearRect(0, 0, 130, 130);
   g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineJoin = 'round'; g.beginPath();
@@ -824,10 +825,11 @@ function frame(now) {
   updateMirrors();
   renderer.info.reset(); gfx.render();
   // adaptive resolution: keep phones near 60 fps (or at least smooth) without the user touching settings
-  { const D = GAME.dyn = GAME.dyn || { t: 0, n: 0, acc: 0 }; const fdt = Math.min(0.25, raw || 0.016); D.acc += fdt; D.n++;
-    if (D.acc > 2 && !GAME.manual) { const fps = D.n / D.acc; D.acc = 0; D.n = 0;
-      if (fps < 42) gfx.setScale((gfx.scale || 1) - (fps < 28 ? 0.15 : 0.08));
-      else if (fps > 57) gfx.setScale((gfx.scale || 1) + 0.05); } }
+  // first the resolution within the sharp range, then the drawing distance of small things; both come back when there is headroom
+  { const D = GAME.dyn = GAME.dyn || { t: 0, n: 0, acc: 0, lod: 1, good: 0, warm: 0 }; const fdt = Math.min(0.25, raw || 0.016); D.warm += fdt; if (D.warm > 3) { D.acc += fdt; D.n++; }
+    if (D.acc > 1.6 && !GAME.manual) { const fps = D.n / D.acc; D.acc = 0; D.n = 0; GAME.fps = Math.round(fps);
+      if (fps < 48) { D.good = 0; if (!gfx.atFloor) gfx.setScale((gfx.scale || 1) - (fps < 32 ? 0.14 : 0.07)); else if (fps < 40 && D.lod > 0.45) { D.lod -= 0.15; applyLod(); } }
+      else if (fps > 56 && ++D.good >= 2) { D.good = 0; if (D.lod < 1) { D.lod = Math.min(1, D.lod + 0.1); applyLod(); } else gfx.setScale((gfx.scale || 1) + 0.06); } } }
 }
 
 function updatePanels() {

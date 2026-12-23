@@ -7,6 +7,7 @@ import { Dirt } from './dirt.js';
 import { Windscreen } from './windscreen.js';
 import { Damage } from './damage.js';
 import { DETAIL, detailCar } from './detail.js';
+import { slimCar } from './slim.js';
 import { RIMS, fitment, rimGeometry, brakeGeometry, tyreGeometry, tyreMaterials, discTexture, flange } from './rims.js';
 
 const BEAM_ANGLE = 0.5; const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -177,6 +178,7 @@ export class CarVisual {
     }
     if (det) this.ws = new Windscreen(this, isW ? null : { glass: this.glassFront, arms: this.det.arms });
     this.dirt = new Dirt(this);
+    slimCar(this);
     this.revLight = new THREE.PointLight(0xffffff, 0, 7, 2); this.revLight.position.set(this.meta ? this.meta.box[0] - 0.15 : this.kind === 'gt3' ? -2.45 : -2.6, 0.75, 0); this.root.add(this.revLight);
     Object.assign(this, { pitch: 0, roll: 0, dp: 0, dr: 0, doorA: 0, trunkA: 0, doors: false, trunk: false, skidLast: [null, null, null, null] });
   }
@@ -380,7 +382,7 @@ export class CarVisual {
     const mk = (centre, r, tex, off = [0, 0], nk = 1) => {
       const faceMat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.15, roughness: 0.75, envMapIntensity: 0.4 });
       const pos = new THREE.Vector3(...centre).addScaledVector(nrm, 0.0042), grp = new THREE.Group();
-      grp.position.copy(pos); grp.lookAt(pos.clone().add(nrm)); grp.applyMatrix4(inv); body.add(grp); grp.add(new THREE.Mesh(new THREE.CircleGeometry(r, 72), faceMat));
+      grp.position.copy(pos); grp.lookAt(pos.clone().add(nrm)); grp.applyMatrix4(inv); grp.userData.keep = true; body.add(grp); grp.add(new THREE.Mesh(new THREE.CircleGeometry(r, 72), faceMat));
       const needleMat = new THREE.MeshStandardMaterial({ color: 0xff9a12, emissive: 0xff8a08, emissiveIntensity: 0.6, roughness: 0.45 }), hubMat = new THREE.MeshStandardMaterial({ color: 0x0c0d0f, roughness: 0.45 });
       const needle = o => { const pv = new THREE.Group(); pv.position.set(o[0], o[1], 0.0022); grp.add(pv); const L = r * 0.80 * nk, w = r * 0.034, sh = new THREE.Shape(); sh.moveTo(-w, 0); sh.lineTo(-w * 0.45, L); sh.lineTo(w * 0.45, L); sh.lineTo(w, 0); pv.add(new THREE.Mesh(new THREE.ShapeGeometry(sh), needleMat)); const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.115 * (nk < 1 ? 0.95 : 1), r * 0.135 * (nk < 1 ? 0.95 : 1), 0.0035, 32).rotateX(Math.PI / 2), hubMat); hub.position.set(o[0], o[1], 0.0030); grp.add(hub); return pv; };
       const pivot = needle(off); this._mkExtra = nk < 1 ? needle([-off[0], off[1]]) : null;

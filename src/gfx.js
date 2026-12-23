@@ -11,8 +11,8 @@ import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 export const QUALITY = {
   ultra: { label: 'Ультра', pr: 2.0, shadow: 4096, shadowBox: 70, bloom: 1.0, smaa: true, grade: true },
   high: { label: 'Высокая', pr: 1.5, shadow: 2048, shadowBox: 45, bloom: 0.5, smaa: false, grade: true },
-  medium: { label: 'Средняя', pr: 1.0, shadow: 1024, shadowBox: 28, bloom: 0, smaa: false, grade: false },
-  low: { label: 'Телефон', pr: 1.0, shadow: 0, shadowBox: 20, bloom: 0, smaa: false, grade: false, low: true },   // phones: no shadows or post-processing, short draw distance, light LOD
+  medium: { label: 'Средняя', pr: 2.0, shadow: 1024, shadowBox: 28, bloom: 0, smaa: false, grade: false },
+  low: { label: 'Телефон', pr: 2.0, shadow: 0, shadowBox: 20, bloom: 0, smaa: false, grade: false, low: true },   // phones: no shadows or post-processing, short draw distance, light LOD
 };
 
 // cinematic grade: slight contrast S-curve, warm highlights / cool shadows, vignette (runs before tone mapping, in linear HDR)
@@ -134,7 +134,8 @@ export class Graphics {
   }
   // dynamic resolution: drop the render scale when frames get slow, raise it again when there is headroom
   setScale(s) {
-    s = Math.max(0.65, Math.min(1, s)); if (Math.abs(s - (this.scale || 1)) < 0.01) return; this.scale = s;
+    // never below 1.25 device pixels per CSS pixel (or the full screen resolution if that is lower): under that phones show blocks
+    const full = Math.min(window.devicePixelRatio || 1, this.Q.pr), low = Math.max(0.6, Math.min(1, 1.25 / full)); s = Math.max(low, Math.min(1, s)); this.atFloor = s <= low + 0.01; if (Math.abs(s - (this.scale || 1)) < 0.01) return; this.scale = s;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.Q.pr) * s); this.resize(innerWidth, innerHeight);
   }
   setSpeed(v) { if (this.prep) this.prep.uniforms.speed.value = this.Q.grade ? v : 0; }

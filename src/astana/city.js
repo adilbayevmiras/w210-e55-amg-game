@@ -10,6 +10,7 @@ import { T } from './textures.js';
 import { REAL, SHAPES } from './real.js';
 import * as ST from './street.js';
 import { WashStation, BAY } from '../wash.js';
+import { tileMesh } from '../slim.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const PX = 4;                                   // surface raster resolution, m per pixel
@@ -123,8 +124,14 @@ export class AstanaTrack {
     this.mats = { night: [] }; this.t0 = performance.now();
     this.buildRiver(); this.buildRoads(); this.buildRaster(); this.buildGround(); this.buildRoadMeshes();
     this.buildLandmarks(); this.buildPaving(); this.buildFountains(); this.buildEmbankments(); this.buildMalls(); this.buildWash(); this.buildReal(); this.buildBuildings(); this.buildStreet(); this.buildTrees(); this.buildLamps(); this.buildParkedCars();
-    this.buildMinimapCanvas(); this.buildMarker();
+    this.tileAll(); this.buildMinimapCanvas(); this.buildMarker();
     this.pts = this.roadPts; // used by generic code for respawn fallbacks
+  }
+  // everything that lies along all the streets at once (kerbs alone are 700 000 triangles) is cut into tiles
+  tileAll() {
+    this.lodT = []; const big = []; this.group.updateMatrixWorld(true);
+    this.group.traverse(o => { if (!o.isMesh || o.isInstancedMesh || !o.geometry.attributes.position) return; const g = o.geometry, n = (g.index ? g.index.count : g.attributes.position.count) / 3; g.computeBoundingSphere(); if (n > 1500 && g.boundingSphere.radius > 900 && o.parent === this.group) big.push(o); });
+    for (const o of big) { const u = o.userData; tileMesh(o, u.cell || 520, u.far || 0, this.lodT); }
   }
   // ---------------------------------------------------------------- data
   buildRiver() {
@@ -245,7 +252,7 @@ export class AstanaTrack {
       this.buildBridges(r);
     }
     for (const v of Object.values(roadGeos)) this.addMerged(v.g, roadMat(v.l, v.o));
-    this.addMerged(walkGeos, walkMat); this.addMerged(pedGeos, pedMat);
+    for (const m of [this.addMerged(walkGeos, walkMat), this.addMerged(pedGeos, pedMat)]) if (m) m.userData = { cell: 450, far: 1700 };
     if (this.bridgeGeos) {
       this.addMerged(this.bridgeGeos.deck, new THREE.MeshStandardMaterial({ color: 0xa9a59d, roughness: 0.85 }));
       this.addMerged(this.bridgeGeos.beam, new THREE.MeshStandardMaterial({ color: 0xcfcac0, roughness: 0.6, side: THREE.DoubleSide }), { cast: true });
@@ -370,10 +377,9 @@ export class AstanaTrack {
         posts.push(a); const i0 = railPos.length / 3; railPos.push(a[0], 1.0, -a[1], b[0], 1.0, -b[1], a[0], 0.92, -a[1], b[0], 0.92, -b[1]); railIdx.push(i0, i0 + 2, i0 + 1, i0 + 1, i0 + 2, i0 + 3);
       }
     }
-    const im = new THREE.InstancedMesh(postGeo, railM, posts.length); const m4 = new THREE.Matrix4();
-    posts.forEach((p, i) => { m4.makeTranslation(p[0], 0, -p[1]); im.setMatrixAt(i, m4); }); this.group.add(im);
+    const m4 = new THREE.Matrix4(); this.lodP = []; tiled(this.group, postGeo, railM, posts.map(p => ({ x: p[0], y: p[1] })), (im, i, p) => { m4.makeTranslation(p.x, 0, -p.y); im.setMatrixAt(i, m4); }, { shadow: false, lod: 350, lodList: this.lodP, ts: 400 });
     const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(railPos, 3)); rg.setIndex(railIdx); rg.computeVertexNormals();
-    const rm = new THREE.Mesh(rg, railM); rm.material = railM.clone(); rm.material.side = THREE.DoubleSide; this.group.add(rm);
+    const rm = new THREE.Mesh(rg, railM); rm.material = railM.clone(); rm.material.side = THREE.DoubleSide; rm.userData = { cell: 400, far: 700 }; this.group.add(rm);
   }
   // real buildings at their real places: a plan that would touch a road or water is shifted by the smallest step that clears it
   buildReal() {
@@ -481,7 +487,7 @@ export class AstanaTrack {
     for (const b of [...boxes, ...this.realBoxes]) { quad(b.x, b.y, b.a, b.w / 2 + 3.2, b.d / 2 + 3.2, 0.014); const c = Math.cos(b.a), s = Math.sin(b.a), q = b.front; if (q) { const L = q[0]; quad(b.x + -s * q[1] * (b.d / 2 + L / 2), b.y + c * q[1] * (b.d / 2 + L / 2), b.a, 1.7, L / 2 + 1, 0.016); }
       const sd = q ? q[1] : 1, n = Math.max(1, Math.round(b.w / 24)); for (let k = 0; k < n; k++) { const u = (k + 0.5) / n * b.w - b.w / 2; porch.push({ x: b.x + u * c - s * sd * (b.d / 2 + 0.9), y: b.y + u * s + c * sd * (b.d / 2 + 0.9), a: b.a + (sd > 0 ? 0 : Math.PI) }); }
       if (b.h < 100) for (let k = 0; k < 1 + (b.w > 26 ? 1 : 0); k++) { const u = (rnd() - 0.5) * b.w * 0.6, v = (rnd() - 0.5) * b.d * 0.4; plant.push({ x: b.x + u * c - v * s, y: b.y + u * s + v * c, z: b.h, a: b.a, s: [2.5 + rnd() * 3, 1.8 + rnd() * 1.6, 2.2 + rnd() * 1.6] }); } }
-    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pave.p, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(pave.u, 2)); pg.setIndex(pave.i); pg.computeVertexNormals(); const pt = T.paving().clone(); pt.needsUpdate = true; pt.repeat.set(1, 1); const pmesh = new THREE.Mesh(pg, new THREE.MeshStandardMaterial({ map: pt, color: 0xbdbab2, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -1 })); pmesh.receiveShadow = true; this.group.add(pmesh);
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pave.p, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(pave.u, 2)); pg.setIndex(pave.i); pg.computeVertexNormals(); const pt = T.paving().clone(); pt.needsUpdate = true; pt.repeat.set(1, 1); const pmesh = new THREE.Mesh(pg, new THREE.MeshStandardMaterial({ map: pt, color: 0xbdbab2, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -1 })); pmesh.receiveShadow = true; pmesh.userData = { cell: 420, far: 750 }; this.group.add(pmesh);
     this.lodD = []; const gm = new THREE.MeshStandardMaterial({ color: 0xb9bcbe, roughness: 0.6, metalness: 0.2 }), set2 = (im, i, t) => { q.setFromAxisAngle(Y, t.a); m4.compose(new THREE.Vector3(t.x, t.z || 0, -t.y), q, t.s ? new THREE.Vector3(...t.s) : new THREE.Vector3(1, 1, 1)); im.setMatrixAt(i, m4); };
     const porchG = mergeGeometries([new THREE.BoxGeometry(3.4, 0.16, 2.0).translate(0, 2.7, 0.1), new THREE.BoxGeometry(0.09, 2.7, 0.09).translate(-1.55, 1.35, -0.8), new THREE.BoxGeometry(0.09, 2.7, 0.09).translate(1.55, 1.35, -0.8), new THREE.BoxGeometry(1.6, 2.2, 0.12).translate(0, 1.1, 0.86), new THREE.BoxGeometry(3.4, 0.15, 2.0).translate(0, 0.075, 0.1)]);
     tiled(this.group, porchG, gm, porch, set2, { lod: 260, lodList: this.lodD }); tiled(this.group, new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), gm, plant, set2, { lod: 900, lodList: this.lodD });
@@ -499,7 +505,7 @@ export class AstanaTrack {
     const ws = this.washSt, clear = ([x, y]) => { if (ws && Math.hypot(x - ws.x, y - ws.y) < 17) return false; if (!okCls.has(this.clsAt(x, y))) return false; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; for (const r of [1.6, 3.0]) { const c = this.clsAt(x + Math.cos(a) * r, y + Math.sin(a) * r); if (c === C.road || c === C.water) return false; } } return true; };
     const before = spots.length; for (let i = spots.length - 1; i >= 0; i--) if (!clear(spots[i])) spots.splice(i, 1); this.treesRejected = before - spots.length;
     const N = Math.min(spots.length, 9000), items = spots.slice(0, N).map(([x, y]) => ({ x, y, s: 0.8 + rnd() * 0.6, sy: 0.9 + rnd() * 0.4, a: rnd() * 6.28, h: 0.24 + rnd() * 0.06, sat: 0.38 + rnd() * 0.2, l: 0.24 + rnd() * 0.1 }));
-const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, roughness: 0.88, envMapIntensity: 0.35 }); crownMat.userData.time = { value: 0 }; crownMat.defines = Object.assign(crownMat.defines || {}, { WX_TREE: '' });
+const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alphaTest: 0.42, alphaToCoverage: true, side: THREE.DoubleSide, vertexColors: true, roughness: 0.88, envMapIntensity: 0.35 }); crownMat.userData.time = { value: 0 }; crownMat.defines = Object.assign(crownMat.defines || {}, { WX_TREE: '' });
     crownMat.onBeforeCompile = sh => { sh.uniforms.uTime = crownMat.userData.time; sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]); float sw = sin(uTime * 1.3 + ip.x * 0.11 + ip.z * 0.07) * 0.05 * max(position.y - 2.5, 0.0) + sin(uTime * 3.7 + position.x * 3.0 + ip.x) * 0.02 * max(position.y - 3.0, 0.0);
       transformed.x += sw; transformed.z += sw * 0.6;`); };
@@ -573,8 +579,8 @@ const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alph
           const sd = -dir, e = r.w / 2 + 1.0, x = o.x + nx * sd * e - sx * dir * 2.6, y = o.y + ny * sd * e - sy * dir * 2.6; if (!blocked(x, y)) sig.push({ x, y, a: h + (dir > 0 ? 0 : Math.PI), g: Math.abs(Math.cos(h)) > 0.7 ? 0 : 1 }); since = 0; }
         inside = hit; if (i % 95 === 60 && !hit && r.pts.length > 100) { const sd = -1, e = r.w / 2 + 3.0, x = p.x - Math.sin(p.h) * sd * e, y = p.y + Math.cos(p.h) * sd * e; if (!blocked(x, y) && !blocked(x + 3, y) && !blocked(x, y + 3)) stops.push({ x, y, a: p.h }); } });
     }
-    const kg = new THREE.BufferGeometry(); kg.setAttribute('position', new THREE.Float32BufferAttribute(kp, 3)); kg.setIndex(ki); kg.computeVertexNormals(); const km = new THREE.Mesh(kg, new THREE.MeshStandardMaterial({ color: 0x9a9995, roughness: 0.95, envMapIntensity: 0.3, side: THREE.DoubleSide, flatShading: true })); km.receiveShadow = true; this.group.add(km); this.kerbs = km;
-    const zg = new THREE.BufferGeometry(); zg.setAttribute('position', new THREE.Float32BufferAttribute(zeb.p, 3)); zg.setAttribute('uv', new THREE.Float32BufferAttribute(zeb.u, 2)); zg.setIndex(zeb.i); zg.computeVertexNormals(); const zm = new THREE.Mesh(zg, new THREE.MeshStandardMaterial({ map: ST.stripeTexture(), transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 })); zm.receiveShadow = true; zm.renderOrder = 1; this.group.add(zm);
+    const kg = new THREE.BufferGeometry(); kg.setAttribute('position', new THREE.Float32BufferAttribute(kp, 3)); kg.setIndex(ki); kg.computeVertexNormals(); const km = new THREE.Mesh(kg, new THREE.MeshStandardMaterial({ color: 0x9a9995, roughness: 0.95, envMapIntensity: 0.3, side: THREE.DoubleSide, flatShading: true })); km.receiveShadow = true; km.userData = { cell: 300, far: 230 }; this.group.add(km); this.kerbs = km;
+    const zg = new THREE.BufferGeometry(); zg.setAttribute('position', new THREE.Float32BufferAttribute(zeb.p, 3)); zg.setAttribute('uv', new THREE.Float32BufferAttribute(zeb.u, 2)); zg.setIndex(zeb.i); zg.computeVertexNormals(); const zm = new THREE.Mesh(zg, new THREE.MeshStandardMaterial({ map: ST.stripeTexture(), transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 })); zm.receiveShadow = true; zm.renderOrder = 1; zm.userData = { cell: 350, far: 450 }; this.group.add(zm);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), set = (im, i, t) => { q.setFromAxisAngle(Y, t.a); m4.compose(new THREE.Vector3(t.x, 0, -t.y), q, one); im.setMatrixAt(i, m4); };
     const steel = new THREE.MeshStandardMaterial({ color: 0x5b6268, metalness: 0.5, roughness: 0.45 }), pole = mergeGeometries([new THREE.CylinderGeometry(0.07, 0.09, 5.6, 8).translate(0, 2.8, 0).toNonIndexed(), new THREE.CylinderGeometry(0.05, 0.05, 3.4, 6).rotateX(Math.PI / 2).translate(0, 5.5, -1.7).toNonIndexed(), new THREE.BoxGeometry(0.24, 1.02, 0.34).translate(0, 5.3, -3.2).toNonIndexed(), new THREE.BoxGeometry(0.24, 1.02, 0.34).translate(0, 3.0, -0.22).toNonIndexed()]);   // arm reaches over the road; lamps face the oncoming driver
     tiled(this.group, pole, steel, sig, set, { lod: 420, lodList: this.lodD }); this.sigM = [];
@@ -698,6 +704,7 @@ const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alph
     if (car && this.lodB) for (const l of this.lodB) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r + (this.viewDist || 7000);
     if (this.water) this.water.userData.time.value = t;
     if (this.crownMat) this.crownMat.userData.time.value = t;
+    if (car) for (const L of [this.lodT, this.lodP]) if (L) { const k = Math.max(0.55, this.lodK || 1); for (const l of L) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r * k; }
     if (car && this.lodD) { const k = this.lodK || 1; for (const l of this.lodD) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r * k; }
     if (this.sigM) { const c = t % 44, st = [c < 18 ? 'g' : c < 21 ? 'y' : 'r', c < 22 ? 'r' : c < 40 ? 'g' : c < 43 ? 'y' : 'r']; for (const [g, k, m] of this.sigM) m.emissiveIntensity = st[g] === k ? (this.night ? 2.2 : 3.2) : 0; }
     if (this.marker.visible) this.marker.material.opacity = 0.16 + Math.sin(t * 3) * 0.06;

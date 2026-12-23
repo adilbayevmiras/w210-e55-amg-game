@@ -4,11 +4,11 @@ const R = 0.62, RY = 0.55, MAXD = 0.36;
 const h3 = (x, y, z) => { const s = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return s - Math.floor(s); };
 export class Damage {
   constructor(vis) { this.vis = vis; this.state = { front: 0, rear: 0, left: 0, right: 0 }; this.pull = 0; this.meshes = null; this.hits = 0; }
+  skips(o) { return !!o.userData.nodent || !!o.userData.own || (this.vis.det ? /Wheel_|Engine|Suspension|Cabin_Leather|Cabin_Grid|Dashboard|_TMI_Cabin_|steer/i : /interior|steering|chassis0(02|2|1[1-2])|wheel/i).test(o.name); }
   collect() {
     this.meshes = []; const inv = new THREE.Matrix4(), root = this.vis.root; root.updateMatrixWorld(true); inv.copy(root.matrixWorld).invert();
-    const skip = this.vis.det ? /Wheel_|Engine|Suspension|Cabin_Leather|Cabin_Grid|Dashboard|_TMI_Cabin_|steer/i : /interior|steering|chassis0(02|2|1[1-2])|wheel/i;
     for (const p of [this.vis.parts.Body, ...['Door_LF', 'Door_LR', 'Door_RF', 'Door_RR', 'Trunk'].map(k => this.vis.parts[k])]) p && p.traverse(o => {
-      if (!o.isMesh || o.userData.own || !o.visible || skip.test(o.name) || this.meshes.some(m => m.o === o)) return; const g = o.geometry = o.geometry.clone(), a = g.attributes.position, n = g.attributes.normal; if (!a || !n) return;
+      if (!o.isMesh || !o.visible || this.skips(o) || this.meshes.some(m => m.o === o)) return; const g = o.geometry = o.geometry.clone(), a = g.attributes.position, n = g.attributes.normal; if (!a || !n) return;
       const P = new Float32Array(a.count * 3), N = new Float32Array(a.count * 3); for (let i = 0; i < a.count; i++) { P[i * 3] = a.getX(i); P[i * 3 + 1] = a.getY(i); P[i * 3 + 2] = a.getZ(i); N[i * 3] = n.getX(i); N[i * 3 + 1] = n.getY(i); N[i * 3 + 2] = n.getZ(i); }
       g.setAttribute('position', new THREE.BufferAttribute(P.slice(), 3)); g.setAttribute('normal', new THREE.BufferAttribute(N.slice(), 3)); this.meshes.push({ o, P, N });
     });
