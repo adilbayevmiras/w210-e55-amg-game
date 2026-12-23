@@ -40,7 +40,9 @@ const PrepShader = {
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `
     uniform sampler2D tDiffuse; uniform float speed; uniform float ca; varying vec2 vUv;
-    vec3 safe(vec3 c){ c = max(c, vec3(0.0)); c = min(c, vec3(16.0)); if (!(c.r == c.r) || !(c.g == c.g) || !(c.b == c.b)) c = vec3(0.0); return c; }
+    // a single NaN / infinite pixel would spread over the whole picture through the bloom: test the bits, compilers drop x != x
+    bool bad(float x){ return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u; }
+    vec3 safe(vec3 c){ if (bad(c.r) || bad(c.g) || bad(c.b)) return vec3(0.0); return clamp(c, 0.0, 16.0); }
     void main(){
       vec2 d = vUv - 0.5; float r = length(d);
       vec3 c = safe(texture2D(tDiffuse, vUv).rgb);

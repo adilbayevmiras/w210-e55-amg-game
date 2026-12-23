@@ -46,7 +46,7 @@ const autoQuality = () => {
   return 'high';
 };
 const gfx = new Graphics(renderer, scene, camera, QUALITY[store.get('quality', '')] ? store.get('quality', '') : autoQuality());
-scene.add(gfx.sky); const dayEnv = gfx.bakeEnv();
+scene.add(gfx.sky); let dayEnv = gfx.bakeEnv();
 const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
 const cubeCam = new THREE.CubeCamera(0.5, 1800, cubeRT); scene.add(cubeCam); let cubeN = 0;
 // live reflections of the street on the paint, glass and chrome (high / ultra): a cube map around the player's car, refreshed every few frames
@@ -434,6 +434,9 @@ function setNight(n) {
   sky.visible = n; gfx.sky.visible = !n; clouds.visible = !n; scene.background = new THREE.Color(n ? 0x05070d : 0xb8cde0);
   scene.environmentIntensity = n ? 0.08 : 0.7; weatherLight(); updateButtons();
 }
+// phones drop the graphics context of a page in the background: when it comes back, everything drawn once into a texture has to be drawn again
+renderer.domElement.addEventListener('webglcontextlost', e => e.preventDefault());
+renderer.domElement.addEventListener('webglcontextrestored', () => { gfx.pmrem = new THREE.PMREMGenerator(renderer); gfx.envRT = null; dayEnv = gfx.bakeEnv(); cubeN = 0; gfx.setQuality(gfx.q); renderer.shadowMap.needsUpdate = true; if (GAME.track) { setNight(GAME.night); weather.set(GAME.weather); } });
 // W210 garage: bumpers on / off, speed limiter, crash damage -> the car's own copy of its numbers
 function applyGarage() {
   const P = GAME.player; if (!P || !P.vis.dmg) return; const v = P.vis, M = GAME.mods;
