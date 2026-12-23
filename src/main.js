@@ -484,8 +484,8 @@ function crash(e, cxw, cyw, nx, ny, dv) {   // world contact point, push directi
   const c = e.car, co = Math.cos(c.yaw), s = Math.sin(c.yaw), rx = cxw - c.x, ry = cyw - c.y, x = rx * co + ry * s + c.spec.cgx, y = -rx * s + ry * co;
   const sev = d.hit(Math.max(hx[0], Math.min(hx[1], x)), -Math.max(-0.9, Math.min(0.9, y)), nx * co + ny * s, -(-nx * s + ny * co), dv); if (!sev) return;
   const fl = worldVel(c), fling = { x: fl[0] * 0.4 + nx * 2, z: -(fl[1] * 0.4 + ny * 2) };
-  if (d.state.front > 0.7 && e.vis.bumpers.F.on) { e.lostF = true; e.vis.setBumper('F', false, fling); toast('Передний бампер оторвало'); }
-  if (d.state.rear > 0.7 && e.vis.bumpers.R.on) { e.lostR = true; e.vis.setBumper('R', false, fling); toast('Задний бампер оторвало'); }
+  if (d.state.front > 0.7 && e.vis.bumpers.F.on && !e.vis.fixedBumpers) { e.lostF = true; e.vis.setBumper('F', false, fling); toast('Передний бампер оторвало'); }
+  if (d.state.rear > 0.7 && e.vis.bumpers.R.on && !e.vis.fixedBumpers) { e.lostR = true; e.vis.setBumper('R', false, fling); toast('Задний бампер оторвало'); }
   shards.burst(cxw, cyw, fl[0], fl[1], Math.min(1, sev)); audio.smash(Math.min(1, 0.25 + sev)); GAME.shake = Math.max(GAME.shake || 0, 0.4 + sev);
   applyGarage();
 }

@@ -1,4 +1,4 @@
-// Camry XV80, Land Cruiser 300 and X7: what the W210 has, made for each of them from its own geometry - opening doors and boot, bumpers that come off,
+// Camry XV80, Maybach, Tucson, Land Cruiser 300 and X7: what the W210 has, made for each of them from its own geometry - opening doors and boot, bumpers that come off,
 // live clusters and centre screens, tandem wipers, fog lamps, plates. The Camry model has no cabin at all: its interior is built here.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -39,6 +39,20 @@ export const DETAIL = {
     boot: { x: [-2.68, -1.95], y: [0.44, 0.96], z: 0.50 },
     bumpF: b => b.lo[0] > 1.75 && b.hi[1] < 0.86 && b.lo[1] > 0.15, bumpFnot: /^LMP_/, bumpR: b => b.hi[0] < -1.85 && b.hi[1] < 0.90 && b.lo[1] > 0.14 && b.lo[0] < -2.4, bumpRnot: /^LMP_/, bar: [2.20, 0.50, -2.52, 0.52],
     fog: { x: 2.3, y: 0.4, col: 0xf2f6ff }, lampY: 0.72,
+  },
+  tucson: {
+    plate: '270 TUC', plateY: [0.52, 1.0], plateOut: 0.024, drl: 2.2, ex: [-2.38, 0.55], bootLid: 1.25,
+    cab: { zlo: 0.84, z0: 0.79, z1: 0.60, belt: 1.12, y0: 0.32, y1: 1.60, rear: [-2.25, 1.18, 0.75] },
+    drop: b => b.hi[0] - b.lo[0] < 0.08 && b.hi[2] - b.lo[2] > 0.40 && b.hi[2] - b.lo[2] < 0.44 && Math.abs(b.lo[2] + b.hi[2]) < 0.02 && (b.lo[0] > 2.2 || b.hi[0] < -2.2) && b.hi[1] - b.lo[1] < 0.18 || b.hi[0] < -2.2 && b.lo[1] > 0.86 && b.hi[1] < 1.06 && Math.max(-b.lo[2], b.hi[2]) < 0.2 && b.hi[2] - b.lo[2] < 0.09,
+    glass: { isl: b => b.lo[0] > 0.2 && b.hi[2] - b.lo[2] > 1.2 },
+    arms: [{ z: -0.600, r1: 0.720, blade: 0.640 }, { z: 0.060, r1: 0.560, blade: 0.400 }],
+    doors: {
+      LF: { p: [0.86, 0.8, -0.90], in: (b, o) => !/TR_/.test(o.material.name) && b.lo[0] > -0.26 && b.hi[0] < 0.97 && b.hi[2] < -0.55 && b.lo[2] < -0.69 && b.lo[1] > 0.29 && b.hi[1] < 1.575 && !(b.lo[0] > 0.55 && b.hi[2] - b.lo[2] < 0.04 && b.lo[1] > 1.08 && b.lo[2] > -0.73) }, RF: { p: [0.86, 0.8, 0.90], in: (b, o) => !/TR_/.test(o.material.name) && b.lo[0] > -0.26 && b.hi[0] < 0.97 && b.lo[2] > 0.55 && b.hi[2] > 0.69 && b.lo[1] > 0.29 && b.hi[1] < 1.575 && !(b.lo[0] > 0.55 && b.hi[2] - b.lo[2] < 0.04 && b.lo[1] > 1.08 && b.hi[2] < 0.73) },
+      LR: { p: [-0.21, 0.8, -0.90], in: (b, o) => !/TR_/.test(o.material.name) && b.lo[0] > -1.34 && b.hi[0] < -0.17 && b.hi[2] < -0.55 && b.lo[2] < -0.69 && b.lo[1] > 0.29 && b.hi[1] < 1.575 }, RR: { p: [-0.21, 0.8, 0.90], in: (b, o) => !/TR_/.test(o.material.name) && b.lo[0] > -1.34 && b.hi[0] < -0.17 && b.lo[2] > 0.55 && b.hi[2] > 0.69 && b.lo[1] > 0.29 && b.hi[1] < 1.575 },
+    },
+    trunk: { p: [-1.68, 1.60, 0], in: b => b.hi[0] < -1.63 && b.lo[0] > -2.37 && b.lo[1] > 0.67 && b.hi[1] < 1.625 && Math.max(-b.lo[2], b.hi[2]) < 0.695 },
+    bumpF: b => b.lo[0] > 1.70 && b.hi[1] < 0.935 && b.lo[1] > 0.20 && !(b.lo[1] > 0.47 && Math.min(Math.abs(b.lo[2]), Math.abs(b.hi[2])) > 0.36), bumpFnot: /^LMP_/, bumpR: b => b.hi[0] < -1.70 && b.hi[1] < 0.72 && b.lo[1] > 0.20 && b.lo[0] < -2.0, bar: [2.05, 0.50, -2.12, 0.52],
+    fog: { x: 2.2, y: 0.45, col: 0xf6f8ff }, lampY: 0.70,
   },
   lc300: {
     plate: '300 VXR', plateY: [0.62, 0.93], ex: [-2.55, -0.62], bootLid: 1.32,
@@ -129,6 +143,7 @@ export function detailCar(vis) {
   if (vis.cabinScene) clearCabin(vis, kit, cutByCentre);
   // glass: the Camry's windows are painted body colour in the model
   if (vis.kind === 'camry') { for (const o of kit.meshes(/^Object_40$/)) { o.material = vis.windowGlass; o.castShadow = false; o.renderOrder = 3; } }
+  if (D.drop) for (const o of kit.meshes()) { const m = kit.panels(o, D.drop); if (m) m.visible = false; }
   const gl = []; for (const o of D.glass.mesh ? kit.meshes(D.glass.mesh) : kit.meshes().filter(o => o.material === vis.windowGlass)) { const m = kit.panels(o, D.glass.isl); if (m) gl.push(m); }
   vis.glassFront = gl[0]; for (const m of gl.slice(1)) m.visible = false;
   if (D.oldWipers) for (const o of kit.meshes(/^Object_(53|55|56|68|69|70)/)) { const m = kit.panels(o, D.oldWipers); if (m) m.visible = false; }
@@ -159,8 +174,11 @@ export function detailCar(vis) {
   // fog lamps
   if (D.fog.mesh) for (const o of kit.meshes()) { if (!D.fog.mesh.test(o.name)) continue; const m = o.material = new THREE.MeshPhysicalMaterial({ color: 0xe8ecf2, transparent: true, opacity: 0.55, roughness: 0.08, clearcoat: 1, emissive: D.fog.col, emissiveIntensity: 0 }); vis.L.fog.push(m); }
   if (D.fogLamps) for (const o of kit.meshes(/^LMP_ind/)) { const m = kit.panels(o, D.fogLamps); if (m) { m.material = m.material.clone(); m.material.emissive = new THREE.Color(D.fog.col); m.material.emissiveIntensity = 0; vis.L.fog.push(m.material); m.name = 'FogLamp'; } }
+  // Tucson: the light comes from the four round projectors, the cover over them is plain glass
+  if (vis.kind === 'tucson') { const H = kit.meshes(/^LMP_head/)[0], G = kit.meshes().find(o => /light_glass/.test(o.material.name) && !/^LMP_/.test(o.name)); if (H && G) { const lit = H.material; H.material = G.material; G.material.opacity = 0.3; H.castShadow = false; for (const o of kit.meshes()) { if (!/phong22/.test(o.material.name)) continue; const m = kit.panels(o, b => b.lo[0] > 1.8 && b.hi[0] < 2.1 && b.lo[1] > 0.55 && b.hi[1] < 0.73 && Math.min(Math.abs(b.lo[2]), Math.abs(b.hi[2])) > 0.6); if (m) m.material = lit; } } for (const m of vis.drlMats || []) { m.color?.set(0x8d9296); m.emissiveMap = null; m.needsUpdate = true; } }
   // screens and dials
   if (vis.kind === 'lc300') { const o = kit.meshes(/Dashboard_007/)[0]; if (o) for (const [k, f, w] of [['tach', b => b.hi[2] < -0.48 && b.lo[0] > 0.57, 384], ['speed', b => b.lo[2] > -0.40 && b.hi[2] < -0.2, 384], ['tft', b => b.lo[2] > -0.53 && b.hi[2] < -0.34, 384], ['center', b => b.hi[0] < 0.57, 768]]) { const m = kit.panels(o, f); if (m) vis.screens[k] = screenOn(m, kit, w); } }
+  if (vis.kind === 'tucson') for (const o of kit.meshes()) for (const [k, f, w] of [['cluster', b => b.n < 40 && b.lo[0] > 0.66 && b.hi[0] < 0.73 && b.lo[1] > 0.99 && b.hi[1] < 1.15 && b.lo[2] < -0.45 && b.hi[2] > -0.30 && b.hi[2] < -0.2, 896], ['center', b => b.n < 40 && b.lo[0] > 0.48 && b.hi[0] < 0.65 && b.lo[1] > 0.88 && b.hi[1] < 1.10 && b.lo[2] < -0.10 && b.hi[2] > 0.10, 640]]) { if (vis.screens[k] || !/tietu/.test(o.material.name)) continue; const m = kit.panels(o, f); if (m) vis.screens[k] = screenOn(m, kit, w); }
   if (vis.kind === 'x7') { const o = kit.meshes(/^Object_18$/)[0]; if (o) for (const [k, f, w] of [['cluster', b => b.hi[2] < -0.19, 896], ['center', b => b.lo[2] > -0.25, 768]]) { const m = kit.panels(o, f); if (m) vis.screens[k] = screenOn(m, kit, w); } }
   if (vis.cabinScene) attachCabin(vis, kit, vis.cabinScene, makeScreen);
   for (const k of ['F', 'R']) bake(vis.bumpers[k].inner);

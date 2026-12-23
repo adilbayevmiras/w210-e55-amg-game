@@ -91,6 +91,25 @@ export const SCREENS = {
       t.needsUpdate = true;
     }
   },
+  // Tucson L: 10.25-inch display with two thin crescents, and the tall touch panel with map, player and climate
+  tucson(vis, car, st, dt) {
+    lag(vis, car, dt); const S = vis.screens;
+    if (S.cluster) {
+      const { g, W, H, t } = S.cluster, bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#071427'); bg.addColorStop(1, '#02060d'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+      const ring = (cx, f, red, max, step, fmt) => { const cy = H * 0.52, R = H * 0.36; const arc = (a, b, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'butt'; g.beginPath(); g.arc(cx, cy, R, Math.PI * 0.80 + Math.PI * 1.4 * a, Math.PI * 0.80 + Math.PI * 1.4 * b); g.stroke(); };
+        arc(0, 1, '#12294a', H * 0.055); if (red) arc(red, 1, '#7a1a1a', H * 0.055); const q = Math.max(0.004, Math.min(1, f)); arc(0, q, '#3aa0ff', H * 0.055); arc(Math.max(0, q - 0.014), q, '#ffffff', H * 0.09);
+        for (let v = 0; v <= max; v += step) { const a = Math.PI * 0.80 + Math.PI * 1.4 * v / max; txt(g, fmt(v), cx + Math.cos(a) * R * 1.24, cy + Math.sin(a) * R * 1.20, H * 0.058, '#9fb6d2', 600); } };
+      ring(W * 0.21, vis.gV / 240, 0, 240, 40, v => String(v)); ring(W * 0.79, vis.gR / 8, 6.5 / 8, 8, 1, v => String(v));
+      txt(g, String(Math.round(vis.gV)), W * 0.21, H * 0.50, H * 0.23, '#fff', 600); txt(g, 'km/h', W * 0.21, H * 0.66, H * 0.06, '#7f95b0'); const G = gearOf(car, st); txt(g, G === 'D' ? 'D' + car.gear : G, W * 0.79, H * 0.50, H * 0.22, '#fff', 600); txt(g, 'x1000', W * 0.79, H * 0.66, H * 0.055, '#7f95b0');
+      map(g, vis, W * 0.385, H * 0.20, W * 0.23, H * 0.50, 10); txt(g, clock(), W * 0.43, H * 0.10, H * 0.07, '#dfe6ec', 600); txt(g, temp(st), W * 0.57, H * 0.10, H * 0.07, '#dfe6ec', 600); lamps(g, vis, car, st, W * 0.5, H * 0.85, H * 0.12, H * 0.16); if (blink(vis, 'L')) sym(g, 'L', W * 0.35, H * 0.12, H * 0.13, '#2be35a'); if (blink(vis, 'R')) sym(g, 'R', W * 0.65, H * 0.12, H * 0.13, '#2be35a'); t.needsUpdate = true;
+    }
+    if (S.center && (vis.cT = (vis.cT || 0) + 1) % 4 === 1) {
+      const { g, W, H, t } = S.center; g.fillStyle = '#04070b'; g.fillRect(0, 0, W, H); const mh = H * 0.50;
+      if (car.reverse) rearView(g, vis, car, 0, 0, W, mh + H * 0.06); else { map(g, vis, W * 0.03, H * 0.075, W * 0.94, mh - H * 0.05, 12); txt(g, clock(), W * 0.5, H * 0.038, H * 0.038, '#fff', 600); txt(g, temp(st), W * 0.92, H * 0.038, H * 0.03, '#aeb9c4', 500, 'right'); }
+      box(g, W * 0.03, H * 0.58, W * 0.94, H * 0.17, 12, '#0f1c2c'); box(g, W * 0.055, H * 0.60, H * 0.13, H * 0.13, 8, '#254a7a'); g.fillStyle = '#7cc0ff'; g.beginPath(); g.arc(W * 0.055 + H * 0.065, H * 0.665, H * 0.034, 0, 7); g.fill(); txt(g, 'Astana Night Drive', W * 0.31, H * 0.635, H * 0.034, '#fff', 600, 'left'); g.fillStyle = '#2a3a4c'; g.fillRect(W * 0.31, H * 0.70, W * 0.62, 4); g.fillStyle = '#3aa0ff'; g.fillRect(W * 0.31, H * 0.70, W * 0.62 * ((performance.now() / 180000) % 1), 4);
+      g.strokeStyle = '#22303f'; g.lineWidth = 2; g.beginPath(); g.moveTo(W * 0.03, H * 0.79); g.lineTo(W * 0.97, H * 0.79); g.stroke(); txt(g, '22.0°', W * 0.17, H * 0.86, H * 0.062, '#fff', 600); txt(g, '22.0°', W * 0.83, H * 0.86, H * 0.062, '#fff', 600); txt(g, 'AUTO', W * 0.5, H * 0.845, H * 0.034, '#3aa0ff', 700); for (let i = 0; i < 7; i++) box(g, W * 0.38 + i * W * 0.036, H * 0.885, W * 0.024, H * 0.016, 2, i < 3 ? '#3aa0ff' : '#233243'); for (const [x, s2] of [[0.12, 'A/C'], [0.31, 'SYNC'], [0.5, 'FRONT'], [0.69, 'REAR'], [0.88, 'OFF']]) txt(g, s2, W * x, H * 0.955, H * 0.026, '#8fa0b2', 600); t.needsUpdate = true;
+    }
+  },
   // Camry XV80: 12.3-inch display with two rings and the road view between them; big touch screen
   camry(vis, car, st, dt) {
     lag(vis, car, dt); const S = vis.screens;

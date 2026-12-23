@@ -65,7 +65,7 @@ const PAINTS_BY = {
   maybach: [['Obsidianschwarz', 0x0f1012], ['Diamantweiß', 0xeceeee], ['High-Tech Silber', 0xb3b7bb], ['Smaragdgrün', 0x1d3b2e], ['Rubellitrot', 0x5e0f1c]],
 };
 // live instrument clusters drawn over the model's own screen: centre and facing (three.js car frame), size in metres
-const DASH = {};
+const DASH = { huracan: { c: [0.750, 0.779, -0.3605], n: [-0.913, 0.408, 0], w: 0.262, h: 0.122, style: 'lambo' } };
 export const paintsOf = id => PAINTS_BY[id] ? PAINTS_BY[id].map(([name, hex], i) => ({ id: PAINTS[i].id, name, hex })) : PAINTS;
 
 const WPOS = SPECS.w210.wpos;   // W210 wheel offsets from CG (physics frame); every car carries its own in spec.wpos
@@ -138,6 +138,8 @@ export class CarVisual {
     this.centreWheels();
     if (this.meta) this.fixTyres();
     const det = this.road = isW || !!DETAIL[this.kind]; if (det && !isW) { detailCar(this); this.plates = null; this.buildPlates(); if (this.plates) { if (this.plates[0]) this.parts.Trunk.attach(this.plates[0]); if (this.plates[1]) this.bumpers.F.g.attach(this.plates[1]); } this.dmg = new Damage(this); }
+    if (this.kind === 'huracan') this.buildPlates();
+    if (!det) { this.dmg = new Damage(this); this.fixedBumpers = true; const stub = () => ({ g: new THREE.Group(), inner: new THREE.Group(), on: true, parent: this.root }); this.bumpers = { F: stub(), R: stub() }; }   // dents without loose bumpers
     this.assignMirrors();
     if (isW) this.setRims('stock');
     if (this.kind === 'gt3') this.buildDashGT3();
@@ -329,7 +331,7 @@ export class CarVisual {
     this.root.traverse(o => { if (!o.isMesh || !o.visible) return; const mn = o.material.name || '';
       if (gen ? /mirror/i.test(mn) || /mirror/i.test(o.name) && !/^LMP_/.test(o.name) && !o.material.transparent
         : isW ? (mn === 'Meshesdoorrfok0061Mtl' || /^Mesheschassis0011/.test(o.name)) : /Interior_Details|_Livery|Cockpit_Console/.test(mn)) cand.push(o); });
-    if (gen && !cand.length) this.root.traverse(o => { if (o.isMesh && o.visible && !o.material.transparent && !/^(LMP_|Wheel_)/.test(o.name) && !(o.parent && /^Wheel_/.test(o.parent.name)) && o.geometry.attributes.position.count < 80000) cand.push(o); });   // no named mirror glass: rear-facing faces at the mirror spots   // no named mirror glass: look for rear-facing faces at the mirror spots of the body
+    if (gen && !cand.length) this.root.traverse(o => { if (o.isMesh && o.visible && !o.material.transparent && !(this.kind === 'huracan' && /plastic/.test(o.name)) && !/^(LMP_|Wheel_)/.test(o.name) && !(o.parent && /^Wheel_/.test(o.parent.name)) && o.geometry.attributes.position.count < 80000) cand.push(o); });   // no named mirror glass: rear-facing faces at the mirror spots   // no named mirror glass: look for rear-facing faces at the mirror spots of the body
     // zones (car frame, metres): side mirror heads and the interior mirror, per car
     const Z = isW ? { side: l => l.y > 0.9 && l.y < 1.1 && Math.abs(l.z) > 0.8 && Math.abs(l.z) < 1.0 && l.x > 0.5 && l.x < 0.7, inner: l => l.x > 0.36 && l.x < 0.52 && l.y > 1.2 && l.y < 1.36 && Math.abs(l.z) < 0.17 }
       : { side: l => l.y > 0.86 && l.y < 1.0 && Math.abs(l.z) > 0.86 && Math.abs(l.z) < 1.0 && l.x > -0.06 && l.x < 0.14,
@@ -339,6 +341,7 @@ export class CarVisual {
       const box = this.meta.box, st = this.meta.steer, yEye = st ? st.c[1] + 0.26 : box[3] * 0.75;
       Z.side = l => l.x > -0.4 && l.x < 1.4 && Math.abs(l.z) > box[2] / 2 - 0.35 && l.y > yEye - 0.45 && l.y < yEye + 0.25;
       Z.inner = l => Math.abs(l.z) < 0.3 && l.y > yEye - 0.05 && l.y < Math.min(box[3] - 0.03, yEye + 0.2) && (!st || l.x > st.c[0] - 0.1);
+      if (this.kind === 'huracan') { Z.side = l => Math.abs(l.z) > 0.88 && l.y > 0.76 && l.x > 0.4 && l.x < 0.75; Z.inner = l => Math.abs(l.z) < 0.13 && l.y > 0.95 && l.y < 1.045 && l.x > 0.3; }
     }
     const zoneBox = isW || gen ? null : new THREE.Box3(new THREE.Vector3(-0.1, 0.7, -1.05), new THREE.Vector3(0.2, 1.15, 1.05));
     const tmp = new THREE.Vector3();
@@ -437,6 +440,15 @@ export class CarVisual {
     const body = this.parts.Body || this.root; this.root.updateMatrixWorld(true);
     m.applyMatrix4(new THREE.Matrix4().copy(body.matrixWorld).invert().multiply(this.root.matrixWorld)); body.add(m); this.dashMesh = m; this.dashT = 0;
   }
+  drawDashLambo(car) {   // one wide tachometer swept over the gear number, speed at the right, corners cut like the panel itself
+    const g = this.dashCtx, W = this.dashCanvas.width, H = this.dashCanvas.height, S = this.spec, max = Math.ceil(S.limit / 1000) + 0.5, cx = W * 0.5, cy = H * 0.62, r = H * 0.46, a0 = Math.PI * 0.93, a1 = Math.PI * 2.07, at = v => a0 + (a1 - a0) * Math.max(0, Math.min(1, v / max)), rev = car.rpm / 1000, red = S.limit / 1000 - 0.5;
+    g.fillStyle = '#030405'; g.fillRect(0, 0, W, H); g.textAlign = 'center'; g.textBaseline = 'middle'; const arc = (a, b, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(cx, cy, r, at(a), at(b)); g.stroke(); };
+    arc(0, max, '#1a2024', H * 0.09); arc(red, max, '#7a1512', H * 0.09); arc(0, rev, rev > red ? '#ff3a22' : '#9be82a', H * 0.09); arc(Math.max(0, rev - 0.07), rev, '#ffffff', H * 0.15);
+    for (let v = 0; v < max; v++) { const a = at(v); g.fillStyle = v >= red ? '#ff6a55' : '#dfe6ea'; g.font = `700 ${Math.round(H * 0.085)}px Arial`; g.fillText(String(v), cx + Math.cos(a) * r * 0.80, cy + Math.sin(a) * r * 0.80); }
+    g.fillStyle = '#fff'; g.font = `800 ${Math.round(H * 0.36)}px Arial`; g.fillText(car.reverse ? 'R' : car.speed < 0.2 && !(car.gear > 1) ? 'N' : String(car.gear), cx, H * 0.60); g.font = `800 ${Math.round(H * 0.23)}px Arial`; g.fillText(String(Math.round(Math.abs(car.vx) * 3.6)), W * 0.165, H * 0.53); g.fillStyle = '#8d99a2'; g.font = `600 ${Math.round(H * 0.07)}px Arial`; g.fillText('km/h', W * 0.165, H * 0.67);
+    g.fillStyle = '#9be82a'; g.font = `700 ${Math.round(H * 0.08)}px Arial`; g.fillText(car.esp ? 'STRADA' : 'CORSA', W * 0.165, H * 0.79); g.fillStyle = '#c9d2d8'; g.font = `600 ${Math.round(H * 0.075)}px Arial`; g.fillText('ESC ' + (car.esp ? 'ON' : 'OFF'), W * 0.835, H * 0.79); g.fillText('rpm', W * 0.835, H * 0.665); g.fillText(Math.round(car.rpm / 50) * 50 + '', W * 0.835, H * 0.555);
+    this.dashTex.needsUpdate = true;
+  }
   drawDashBMW(car) {   // BMW Live Cockpit look: speed arc left, rev arc right, gear in the middle, dark glass with orange accents
     const g = this.dashCtx, W = this.dashCanvas.width, H = this.dashCanvas.height, S = this.spec;
     const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#0d1116'); bg.addColorStop(1, '#030405'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
@@ -457,7 +469,7 @@ export class CarVisual {
     this.dashTex.needsUpdate = true;
   }
   drawDash(car) {
-    if (this.dashStyle === 'bmw') return this.drawDashBMW(car);
+    if (this.dashStyle === 'bmw') return this.drawDashBMW(car); if (this.dashStyle === 'lambo') return this.drawDashLambo(car);
     const g = this.dashCtx, W = this.dashCanvas.width, H = this.dashCanvas.height, S = this.spec;
     g.fillStyle = '#05070a'; g.fillRect(0, 0, W, H);
     const lit = Math.max(0, Math.min(1, (car.rpm - 5200) / (S.limit - 5200))), n = 10;
@@ -546,16 +558,21 @@ export class CarVisual {
     g.fillStyle = '#f7f7f4'; g.fillRect(0, 0, 1040, 224); g.strokeStyle = '#111'; g.lineWidth = 10; g.strokeRect(8, 8, 1024, 208);
     g.fillStyle = '#00afca'; g.fillRect(20, 20, 130, 184); g.fillStyle = '#fec50c'; g.beginPath(); g.arc(85, 82, 34, 0, 7); g.fill();
     g.fillStyle = '#fff'; g.font = 'bold 54px Arial'; g.textAlign = 'center'; g.fillText('KZ', 85, 186);
-    g.fillStyle = '#111'; g.font = 'bold 150px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(this.det ? this.det.plate : '555 AMG', 520, 116);
+    g.fillStyle = '#111'; g.font = 'bold 150px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(this.det ? this.det.plate : this.kind === 'huracan' ? '640 EVO' : '555 AMG', 520, 116);
     g.fillRect(860, 20, 6, 184); g.font = 'bold 110px Arial'; g.fillText('01', 950, 118);
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
     const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35, metalness: 0.1 });
+    if (this.kind === 'huracan') {   // satin black trim instead of the file's bare white one, a Kazakh plate in the rear frame
+      const seen = new Set(); this.root.traverse(o => { if (!o.isMesh || o.material.name !== 'Material.007' || seen.has(o.material)) return; seen.add(o.material); o.material.color.setHex(0x1b1d20); o.material.metalness = 0.15; o.material.roughness = 0.38; o.material.envMapIntensity = 0.8; });
+      const old = this.root.getObjectByName('chassis_licenseplate_Material003_0'); if (old) { this.root.updateMatrixWorld(true); const M = new THREE.Matrix4().copy(this.root.matrixWorld).invert(), bb = new THREE.Box3(), v = new THREE.Vector3(), P = old.geometry.attributes.position; for (let i = 0; i < P.count; i++) bb.expandByPoint(v.fromBufferAttribute(P, i).applyMatrix4(old.matrixWorld).applyMatrix4(M)); old.material = new THREE.MeshStandardMaterial({ color: 0x101112, roughness: 0.6 }); const par = this.parts.Body || this.root, q = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.104), mat); q.position.copy(new THREE.Vector3(bb.min.x - 0.004, (bb.min.y + bb.max.y) / 2, (bb.min.z + bb.max.z) / 2).applyMatrix4(this.root.matrixWorld)).applyMatrix4(new THREE.Matrix4().copy(par.matrixWorld).invert()); q.rotation.y = -Math.PI / 2; par.add(q); (this.plates = this.plates || []).push(q); }
+      return;
+    }
     const rc = new THREE.Raycaster(), meshes = []; this.root.traverse(o => { if (o.isMesh && o.visible && !o.material.transparent) meshes.push(o); });
     const body = this.parts.Body || this.root, inv = new THREE.Matrix4().copy(body.matrixWorld).invert();
     for (const [x0, y, dir] of this.det ? (this.det.plateY ? [[-3.5, this.det.plateY[1], 1], [3.5, this.det.plateY[0], -1]] : []) : [[-3.5, 0.78, 1], [3.5, 0.42, -1]]) {
       rc.set(new THREE.Vector3(x0, y, 0), new THREE.Vector3(dir, 0, 0)); rc.far = 2;
       const hit = rc.intersectObjects(meshes, false)[0]; if (!hit) continue;
-      const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.112), mat); pl.position.copy(hit.point.clone().add(new THREE.Vector3(-dir * 0.006, 0, 0)).applyMatrix4(inv)); pl.rotation.y = dir > 0 ? -Math.PI / 2 : Math.PI / 2; body.add(pl);
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.112), mat); pl.position.copy(hit.point.clone().add(new THREE.Vector3(-dir * (0.006 + (dir > 0 && this.det?.plateOut || 0)), 0, 0)).applyMatrix4(inv)); pl.rotation.y = dir > 0 ? -Math.PI / 2 : Math.PI / 2; body.add(pl);
       (this.plates = this.plates || []).push(pl);
     }
   }
@@ -611,7 +628,7 @@ export class CarVisual {
     }
   }
   setBumper(k, on, fling = null) {
-    const b = this.bumpers && this.bumpers[k]; if (!b || b.on === on) return; b.on = on; b.inner.visible = !on;
+    const b = this.bumpers && this.bumpers[k]; if (!b || this.fixedBumpers || b.on === on) return; b.on = on; b.inner.visible = !on;
     if (on) { b.parent.add(b.g); b.g.position.set(0, 0, 0); b.g.rotation.set(0, 0, 0); b.g.visible = true; b.fly = null; }
     else if (fling) { this.root.parent.attach(b.g); b.fly = { v: new THREE.Vector3(fling.x, 2.2 + Math.random(), fling.z), w: new THREE.Vector3(Math.random() - 0.5, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2), t: 0, c: new THREE.Box3().setFromObject(b.g).getCenter(new THREE.Vector3()) }; }
     else b.g.visible = false;
@@ -721,7 +738,7 @@ export class CarVisual {
     const k = night ? 1 : 1.35;
     const hk = this.kind === 'gt3' ? 0.4 : this.meta ? 0.9 : 1;   // GT3 reflector texture is bright: keep the lamps from blooming into blobs
     em(this.L.low, lights ? 2.4 * k * hk : (this.meta && !this.drlMats.length ? 0.9 * k : 0));   // cars without a separate DRL run the headlamp LEDs dimmed by day
-    if (this.drlMats) em(this.drlMats, lights ? 1.2 * k : 1.0 * k);
+    if (this.drlMats) em(this.drlMats, (lights ? 1.2 : 1.0) * k * (this.det?.drl || 1));
     if (this.plateMats) em(this.plateMats, lights ? 0.8 : 0);
     em(this.L.high, lights && high ? 2.8 * k : 0);
     const bk = this.meta ? 1.5 : 2.2;   // added cars: deep red LEDs, not blown out to orange

@@ -3,7 +3,7 @@ import puppeteer from 'puppeteer-core';
 const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', protocolTimeout: 900000, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const p = await b.newPage(); await p.setViewport({ width: 320, height: 200 }); const errs = []; p.on('pageerror', e => errs.push(e.message)); let bad = 0; const ok = (n, c, x = '') => { console.log(c ? 'ok  ' : 'FAIL', n, x); if (!c) bad++; };
 await p.goto('http://127.0.0.1:8766/index.html'); await p.waitForFunction(() => window.__game?.state.loaded, { timeout: 300000 }); await p.evaluate(() => window.__game.quality('low'));
-for (const c of ['w210', 'camry','maybach','lc300','x7']) {
+for (const c of ['w210', 'camry','maybach','tucson','lc300','x7']) {
   await p.evaluate(c => { window.__game.manual(false); window.__game.selectCar(c); }, c); await p.waitForFunction(c => window.__game.carReady() && window.__game.car() === c, { timeout: 400000 }, c);
   const r = await p.evaluate(() => { const g = window.__game; g.setWeather('clear'); g.setup('lot', 'free'); g.force({ on: false }); g.manual(true); g.noDraw(true); let T = performance.now() + 500; const w = n => { for (let i = 0; i < n; i++) { T += 33; g.frameAt(T); } }, v = g.vis(), P = v.parts, out = {};
     w(3); g.command('doors'); g.command('trunk'); w(80); out.doors = ['Door_LF', 'Door_RF', 'Door_LR', 'Door_RR'].map(k => +(P[k]?.rotation.y || 0).toFixed(2)); out.trunk = +P.Trunk.rotation.z.toFixed(2); g.command('doors'); g.command('trunk'); w(120); out.shut = Math.abs(P.Door_LF.rotation.y) + Math.abs(P.Trunk.rotation.z);

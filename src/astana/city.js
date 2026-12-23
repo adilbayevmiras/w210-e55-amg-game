@@ -408,7 +408,13 @@ export class AstanaTrack {
   // collision ring segment as a fan of boxes
   addSector(c, r0, r1, a0, a1) { const n = Math.ceil((a1 - a0) * r1 / 9), w = (a1 - a0) / n; for (let i = 0; i < n; i++) { const a = a0 + (i + 0.5) * w, R = (r0 + r1) / 2; this.addCollider({ t: 'b', x: c[0] + Math.cos(a) * R, y: c[1] + Math.sin(a) * R, hx: (r1 - r0) / 2, hz: r1 * Math.tan(w / 2), a }); } }
   buildDistrict() {
-    const D = this.district = new District(this, T.paving()), m = OSM.malls.find(q => OSM.names[q[0]] === 'Mega Silk Way'); D.arch(this.landmarks.arch.yaw); D.garden(); D.ulyDala(); if (m) D.mega(pairs(m.slice(3))); D.expo(); D.lrt(); this.exclude.push(...D.keep);
+    const D = this.district = new District(this, T.paving()), m = OSM.malls.find(q => OSM.names[q[0]] === 'Mega Silk Way'); D.arch(this.landmarks.arch.yaw); D.garden(); D.ulyDala(); if (m) D.mega(pairs(m.slice(3))); D.expo(); D.lrt(); this.exclude.push(...D.keep); this.paveCls();
+  }
+  // the paved plots of those places are hard ground for tyres, snow and planting alike
+  paveCls() { this.hard = new Set();
+    for (const k of ['tarpave', 'pave', 'path']) for (const g of this.district.bag.p[k] || []) { const P = g.attributes.position; if (!P) continue;
+      for (let t = 0; t + 2 < P.count; t += 3) { const x = [0, 1, 2].map(q => (P.getX(t + q) - BOUNDS.x0) / PX), y = [0, 1, 2].map(q => (BOUNDS.y1 + P.getZ(t + q)) / PX), D = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]); if (Math.abs(D) < 1e-6 || P.getY(t) > 0.2) continue;
+        for (let j = Math.max(0, Math.floor(Math.min(...y))); j <= Math.min(this.H - 1, Math.ceil(Math.max(...y))); j++) for (let i = Math.max(0, Math.floor(Math.min(...x))); i <= Math.min(this.W - 1, Math.ceil(Math.max(...x))); i++) { const u = ((i + 0.5 - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (j + 0.5 - y[0])) / D, v = ((x[1] - x[0]) * (j + 0.5 - y[0]) - (i + 0.5 - x[0]) * (y[1] - y[0])) / D; if (u < -0.02 || v < -0.02 || u + v > 1.02) continue; const n = j * this.W + i, c = this.cls[n]; this.hard.add(n); if (c === C.grass || c === C.park) this.cls[n] = C.plaza; } } }
   }
   // self-service wash on the free plot nearest to the start, driving in straight off the street
   buildWash() {
@@ -523,7 +529,7 @@ export class AstanaTrack {
     for (const poly of PARKS) { const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]); const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); for (let k = 0; k < (x1 - x0) * (y1 - y0) / 700; k++) { const x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0); if (this.clsAt(x, y) === C.park) spots.push([x, y]); } }
     // keep every trunk and crown off the carriageway: the trunk cell must be walk / grass / park / plaza and no road or water within the crown radius
     const okCls = new Set([C.walk, C.grass, C.park, C.plaza]);
-    const ws = this.washSt, clear = ([x, y]) => { if (ws && Math.hypot(x - ws.x, y - ws.y) < 17) return false; if (this.district.paths(x, y) || this.contact(x, y, 1.2)) return false; if (!okCls.has(this.clsAt(x, y))) return false; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; for (const r of [1.6, 3.0]) { const c = this.clsAt(x + Math.cos(a) * r, y + Math.sin(a) * r); if (c === C.road || c === C.water) return false; } } return true; };
+    const ws = this.washSt, clear = ([x, y]) => { if (ws && Math.hypot(x - ws.x, y - ws.y) < 17) return false; if (this.district.paths(x, y) || this.hard.has(Math.floor((BOUNDS.y1 - y) / PX) * this.W + Math.floor((x - BOUNDS.x0) / PX)) || this.contact(x, y, 1.2)) return false; if (!okCls.has(this.clsAt(x, y))) return false; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; for (const r of [1.6, 3.0]) { const c = this.clsAt(x + Math.cos(a) * r, y + Math.sin(a) * r); if (c === C.road || c === C.water) return false; } } return true; };
     // yards: a few trees by every house
     const yard = []; for (const b of this.boxes) { const c = Math.cos(b.a), s = Math.sin(b.a), n = 2 + Math.floor(rnd() * 4); for (let k = 0; k < n; k++) { const sd = rnd() < 0.5 ? -1 : 1, end = rnd() < 0.3, u = end ? sd * (b.w / 2 + 6 + rnd() * 2) : (rnd() - 0.5) * b.w, v = end ? (rnd() - 0.5) * b.d : sd * (b.d / 2 + (b.glassy ? 8 : 6) + rnd() * 3); yard.push([b.x + u * c - v * s, b.y + u * s + v * c]); } }
     const before = spots.length; for (let i = spots.length - 1; i >= 0; i--) if (!clear(spots[i])) spots.splice(i, 1); this.treesRejected = before - spots.length;
@@ -732,7 +738,7 @@ const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alph
   }
   update(s, car) {
     const t = (performance.now() - this.t0) / 1000;
-    if (this.eye) this.eye.value.set(car ? car.x : 0, 0, car ? -car.y : 0);
+    if (this.eye) this.eye.value.set(car ? car.x : 0, 0, car ? -car.y : 0); if (car) this.district?.cull(car.x, car.y);
     if (car && this.lod) { const k = this.lodK || 1; for (const l of this.lod) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r * k; }
     if (car && this.lodB) for (const l of this.lodB) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r + (this.viewDist || 7000);
     if (this.water) this.water.userData.time.value = t;
