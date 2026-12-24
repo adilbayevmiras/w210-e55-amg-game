@@ -170,7 +170,7 @@ export function detailCar(vis) {
     if (T.split) for (const o of kit.meshes(T.split.mesh)) { const m = cutByCentre(kit, o, T.split.tri); if (m) { g.attach(m); n++; } }
     if (T.re) for (const o of kit.meshes(T.re)) { g.attach(o); n++; } if (T.lamps) for (const o of kit.meshes(/^(LMP_|TSM_Light_B)/)) { const m = kit.panels(o, T.lamps); if (m) { g.attach(m); n++; } } if (T.in) n += kit.gather(g, T.in);
     vis.lidParts = n; vis.lidAngle = D.bootLid; }
-  if (D.boot) buildBoot(vis, kit, D.boot); else { vis.domeLamp = new THREE.PointLight(0xfff0dc, 0, 2.4, 1.6); vis.domeLamp.position.set(-0.1, vis.meta.box[3] - 0.25, 0); kit.hold().add(vis.domeLamp); }
+  if (D.boot) buildBoot(vis, kit, D.boot); else { vis.domeLamp = new THREE.PointLight(0xfff0dc, 0, 2.4, 1.6); vis.domeLamp.position.set(-0.1, vis.meta.box[3] - 0.25, 0); kit.hold().add(vis.domeLamp); vis.domeLamp.visible = false; }
   // fog lamps
   if (D.fog.mesh) for (const o of kit.meshes()) { if (!D.fog.mesh.test(o.name)) continue; const m = o.material = new THREE.MeshPhysicalMaterial({ color: 0xe8ecf2, transparent: true, opacity: 0.55, roughness: 0.08, clearcoat: 1, emissive: D.fog.col, emissiveIntensity: 0 }); vis.L.fog.push(m); }
   if (D.fogLamps) for (const o of kit.meshes(/^LMP_ind/)) { const m = kit.panels(o, D.fogLamps); if (m) { m.material = m.material.clone(); m.material.emissive = new THREE.Color(D.fog.col); m.material.emissiveIntensity = 0; vis.L.fog.push(m.material); m.name = 'FogLamp'; } }

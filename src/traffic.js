@@ -1,3 +1,4 @@
+import { instShadow } from './batch.js';
 // Ordinary traffic in the city: cars keep to their lanes on the real street graph, follow each other, slow down in bends, stop at red lights,
 // choose where to turn at junctions and get knocked about when the player hits them. They live only within a few hundred metres of the player.
 import * as THREE from 'three';
@@ -29,7 +30,7 @@ export class Traffic {
     this.t = track; this.n = n; this.cars = []; this.scene = scene; this.group = new THREE.Group(); scene.add(this.group); this.time = 0; this.sig = new Map();
     for (const s of track.sigList || []) { const k = track.key(s.x, s.y, 50); (this.sig.get(k) || this.sig.set(k, []).get(k)).push(s); }
     const max = Math.max(4, n); this.paint = paintMaterial(); this.head = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: true }); this.tail = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    this.im = KINDS.map(K => { const mk = (g, m, sh) => { const q = new THREE.InstancedMesh(g, m, max); q.frustumCulled = false; q.castShadow = sh; q.receiveShadow = sh; q.count = 0; q.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(q); return q; }; return { b: mk(K.body, this.paint, true), h: mk(K.head, this.head, false), r: mk(K.tail, this.tail, false) }; });
+    this.im = KINDS.map(K => { const mk = (g, m, sh) => { const q = new THREE.InstancedMesh(g, m, max); q.frustumCulled = false; q.castShadow = sh; q.receiveShadow = sh; q.count = 0; instShadow(q); q.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(q); return q; }; return { b: mk(K.body, this.paint, true), h: mk(K.head, this.head, false), r: mk(K.tail, this.tail, false) }; });
   }
   dispose() { this.scene.remove(this.group); for (const I of this.im) for (const o of [I.b, I.h, I.r]) o.dispose(); }
   lights(t) { const c = t % 44; return [c < 18 ? 0 : c < 21 ? 1 : 2, c < 22 ? 2 : c < 40 ? 0 : c < 43 ? 1 : 2]; }   // the same clock as the lamps on the poles

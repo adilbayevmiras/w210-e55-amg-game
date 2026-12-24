@@ -15,6 +15,7 @@ import { WIPER } from './windscreen.js';
 import { initAdmin } from './admin.js';
 import { WashMode, TOOLS } from './wash.js';
 import { Traffic } from './traffic.js';
+import { installMultiDraw, SunShadow } from './batch.js';
 import { Weather, WEATHER, ORDER, SEASONS, seasonize } from './weather.js';
 import { Net, SEND_HZ } from './net.js';
 import { Smoke } from './smoke.js';
@@ -42,7 +43,7 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; render
 const scene = new THREE.Scene();
 const envTex = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environment = envTex;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 3000);
-renderer.info.autoReset = false;
+renderer.info.autoReset = false; installMultiDraw(renderer); renderer.debug.checkShaderErrors = /[?&]debug/.test(location.search);
 // first launch picks quality from the device: phones and tablets get the light 'Телефон' preset (or 'Средняя' on strong ones)
 const autoQuality = () => {
   const touch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1, small = Math.min(screen.width, screen.height) < 820;
@@ -68,31 +69,44 @@ function updateMirrors() {
   vis.root.updateMatrixWorld(true);
   rearCam.position.set(-0.4, 1.22, 0).applyMatrix4(vis.root.matrixWorld);
   rearCam.lookAt(new THREE.Vector3(-30, 0.9, 0).applyMatrix4(vis.root.matrixWorld));
-  vis.root.visible = false;
-  const prev = renderer.getRenderTarget(); renderer.setRenderTarget(rearRT); renderer.render(scene, rearCam); renderer.setRenderTarget(prev);
-  vis.root.visible = true;
+  const show = hideCar(vis);
+  const prev = renderer.getRenderTarget(); renderer.setRenderTarget(rearRT); renderer.render(scene, rearCam); renderer.setRenderTarget(prev); show();
 }
 function updateReflections(car) {
   if (gfx.q === 'medium' || gfx.q === 'low') { GAME.player.vis.setEnvMap(null); return; }
   // one side of the cube at a time, so the six extra views never land in a single frame; standing still it is refreshed about once in two seconds
   const step = gfx.q === 'ultra' ? 1 : 2, k = cubeN++; if (k > 0 && k % step) return;
   if (cubeFace === 0 && cubeDone) { const moved = Math.hypot(car.x - cubeCam.position.x, -car.y - cubeCam.position.z) > 0.4; if (!moved && ++cubeIdle < 60) return; cubeIdle = 0; }
-  const vis = GAME.player.vis; vis.root.visible = false; const ss = gfx.sky.scale.x; gfx.sky.scale.setScalar(1600); smoke.points.visible = false;   // smoke right at the cube camera would turn the whole reflection white
+  const vis = GAME.player.vis, show = hideCar(vis); const ss = gfx.sky.scale.x; gfx.sky.scale.setScalar(1600); smoke.points.visible = false;   // smoke right at the cube camera would turn the whole reflection white
   if (!cubeDone) { cubeCam.position.set(car.x, 0.9, -car.y); cubeCam.update(renderer, scene); cubeDone = true; cubeFace = 0; }
   else {
     if (cubeFace === 0) { cubeCam.position.set(car.x, 0.9, -car.y); cubeCam.updateMatrixWorld(true); }
     const prev = renderer.getRenderTarget(), T = cubeRT.texture; T.generateMipmaps = cubeFace === 5; renderer.setRenderTarget(cubeRT, cubeFace); renderer.render(scene, cubeCam.children[cubeFace]); renderer.setRenderTarget(prev); T.generateMipmaps = true;
     if (++cubeFace === 6) { cubeFace = 0; T.needsPMREMUpdate = true; }
   }
-  gfx.sky.scale.setScalar(ss); vis.root.visible = true; smoke.points.visible = true; vis.setEnvMap(cubeRT.texture);
+  gfx.sky.scale.setScalar(ss); show(); smoke.points.visible = true; vis.setEnvMap(cubeRT.texture);
 }
-const clouds = cloudDome(1); clouds.material.uniforms.uSun.value.copy(gfx.sunDir); scene.add(clouds);
+const clouds = cloudDome(1, renderer); clouds.material.uniforms.uSun.value.copy(gfx.sunDir); scene.add(clouds);
 gfx.onFallback = () => { applyShadowQuality(); resize(); toast('Графика упрощена для этого телефона'); buildMenu?.(); };
 const hemi = new THREE.HemisphereLight(0xcfe3ff, 0x4d5a3a, 1.1);
 const sun = new THREE.DirectionalLight(0xfff1dc, 2.6); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 90 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
 scene.add(hemi, sun, sun.target);
-function applyShadowQuality() { const Q = gfx.Q; sun.castShadow = Q.shadow > 0; if (!Q.shadow) return; sun.shadow.mapSize.set(Q.shadow, Q.shadow); Object.assign(sun.shadow.camera, { left: -Q.shadowBox, right: Q.shadowBox, top: Q.shadowBox, bottom: -Q.shadowBox, near: 1, far: 400 }); sun.shadow.camera.updateProjectionMatrix(); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+// one small lamp for the whole game (boot, cabin, engine bay, reversing light, wash bay): it goes where it is needed, so the number of lights in the shaders never changes
+const lamp = new THREE.PointLight(0xffffff, 0, 3, 1.8); scene.add(lamp);
+function workLamp(vis, car) {
+  const w = GAME.track.washSt, W = w && Math.hypot(w.x - car.x, w.y - car.y) < 16 ? w.light : null; let L = W;
+  if (!L) for (const q of [vis.bootLamp, vis.domeLamp, vis.revLight]) if (q && q.intensity > (L ? L.intensity : 0)) L = q;
+  if (!L) { lamp.intensity = 0; return; } lamp.color.copy(L.color); lamp.intensity = L.intensity; lamp.distance = L.distance; lamp.decay = L.decay; L.updateWorldMatrix(true, false); lamp.position.setFromMatrixPosition(L.matrixWorld);
+}
+// the car hides from its own mirrors and reflections, its headlights stay: a different set of lights would mean another copy of every shader
+// soft dark patch right under a car: without it the car seems to float, above all on phones, where there are no real shadows
+const blobTex = (() => { const c = document.createElement('canvas'); c.width = 128; c.height = 64; const g = c.getContext('2d'), d = g.createImageData(128, 64); for (let y = 0; y < 64; y++) for (let x = 0; x < 128; x++) { const u = Math.max(0, Math.abs(x - 63.5) / 64 - 0.62) / 0.38, v = Math.max(0, Math.abs(y - 31.5) / 32 - 0.42) / 0.58, r = Math.min(1, Math.hypot(u, v)), k = 1 - r * r * (3 - 2 * r); d.data[(y * 128 + x) * 4 + 3] = 255 * k; } g.putImageData(d, 0, 0); return new THREE.CanvasTexture(c); })();
+const blobG = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), blobM = new THREE.MeshBasicMaterial({ map: blobTex, color: 0, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10 });
+function addBlob(vis) { const b = vis.meta ? vis.meta.box : [-2.4, 2.4], m = new THREE.Mesh(blobG, blobM); m.scale.set(b[1] - b[0] + 0.5, 1, 2.35); m.position.set((b[0] + b[1]) / 2, 0.075, 0); m.renderOrder = 1; m.name = 'blob'; m.raycast = () => {}; vis.root.add(m); }
+function hideCar(vis) { const h = []; for (const c of vis.root.children) if (!c.isLight && c.visible) { h.push(c); c.visible = false; } return () => { for (const c of h) c.visible = true; }; }
+const sunShade = new SunShadow(renderer, sun, scene); sunShade.city = () => GAME.track && GAME.track.group;
+function applyShadowQuality() { const Q = gfx.Q; sun.castShadow = Q.shadow > 0; if (!Q.shadow) return; sun.shadow.mapSize.set(Q.shadow, Q.shadow); Object.assign(sun.shadow.camera, { left: -Q.shadowBox, right: Q.shadowBox, top: Q.shadowBox, bottom: -Q.shadowBox, near: 1, far: 400 }); sun.shadow.camera.updateProjectionMatrix(); sunShade.drop(); }
 applyShadowQuality();
 function grassTex() {
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#6f8150'; g.fillRect(0, 0, 256, 256);
@@ -240,7 +254,7 @@ function makeEnt(paintHex, isBot, beam) {
   const spec = carSpec();
   const car = new Car(spec);
   const vis = new CarVisual(scene, models[GAME.carId], { paint: paintHex, beam, smoke, spec });
-  vis.smokeKey = GAME.ents.length;
+  vis.smokeKey = GAME.ents.length; addBlob(vis);
   const e = { car, vis, isBot, ctl: { thr: 0, brk: 0, steer: 0, hand: 0 }, idx: 0, total: 0, prevS: null, lapT: 0, laps: [], best: null, finished: false, finishT: 0, steerCmd: 0, thr: 0, brk: 0, revHold: 0,
     drag: null, ai: null };
   GAME.ents.push(e); return e;
@@ -279,13 +293,15 @@ function engineHealth(dt) {
 // glass and trim flying off in a hard hit
 const shards = (() => { const N = 140, m = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(0.035), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.15, metalness: 0.4 }), N), L = []; m.frustumCulled = false; m.count = 0; let h = 0; const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), C = new THREE.Color(); return { m, burst(x, y, vx, vy, k) { if (!m.parent) scene.add(m); for (let i = 0; i < 8 + 34 * k; i++) { const s = { x, y, z: 0.4 + Math.random() * 0.5, vx: vx * 0.5 + (Math.random() - 0.5) * 6, vy: vy * 0.5 + (Math.random() - 0.5) * 6, vz: 1 + Math.random() * 3.5, r: Math.random() * 6, k: 0.5 + Math.random() * 1.6 }; L[h] = s; m.setColorAt(h, C.setHex([0xcfe3ea, 0xcfe3ea, 0x20242a, 0xe06a2a, 0xb9bec2][Math.floor(Math.random() * 5)])); h = (h + 1) % N; } m.count = L.length; m.instanceColor.needsUpdate = true; }, update(dt) { if (!L.length || dt <= 0) return; L.forEach((s, i) => { if (s.z > 0.02 || s.vz > 0) { s.vz -= 9.81 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; s.r += dt * 9; if (s.z < 0.02) { s.z = 0.02; s.vz = Math.abs(s.vz) > 1 ? -s.vz * 0.3 : 0; s.vx *= 0.5; s.vy *= 0.5; } } e.set(s.r, s.r * 0.7, 0); q.setFromEuler(e); M.compose(tmpV.set(s.x, s.z, -s.y), q, tmpS2.setScalar(s.k)); m.setMatrixAt(i, M); }); m.instanceMatrix.needsUpdate = true; }, clear() { L.length = 0; m.count = 0; h = 0; } }; })();
 const tmpS2 = new THREE.Vector3();
+let cityKept = null, warmed = null;
 function setupSession(mapId = GAME.mapId, mode = GAME.mode, paint = GAME.paint) {
   mp.fins.clear(); mp.myFin = null;
   GAME.mapId = mapId; GAME.mode = mode; GAME.paint = paint; store.set('map', mapId); store.set('mode', mode); store.set('paint', paint);
-  if (GAME.traffic) { GAME.traffic.dispose(); GAME.traffic = null; } if (GAME.track) GAME.track.dispose();
+  if (GAME.traffic) { GAME.traffic.dispose(); GAME.traffic = null; } if (GAME.track && GAME.track !== cityKept) GAME.track.dispose(); else cityKept?.group.removeFromParent();
   for (const e of GAME.ents) e.vis.remove(scene); GAME.ents = [];
   smoke.clear(); clearSkids(); shards.clear();
-  const T = MAPS[mapId]; GAME.track = new T(scene);
+  const T = MAPS[mapId];   // the city is built once and kept: a restart used to build all of it again and leave the old textures in memory
+  if (T === MAPS.astana && cityKept) { GAME.track = cityKept; scene.add(cityKept.group); } else GAME.track = new T(scene); if (T === MAPS.astana) cityKept = GAME.track; sunShade.dirty = true; const fresh = GAME.track !== warmed; warmed = GAME.track;
   const PAINTS = paintsOf(GAME.carId), pHex = PAINTS[paint].hex;
   GAME.player = makeEnt(pHex, false, true); GAME.player.vis.dirt.player = true; GAME.player.vis.dirt.reset(); GAME.player.vis.setRims(GAME.rim); applyGarage(); if (washM.on) { washM.exit(); document.body.classList.remove('washing'); }
   const withBot = mode === 'race' && !net.active;
@@ -315,6 +331,7 @@ function setupSession(mapId = GAME.mapId, mode = GAME.mode, paint = GAME.paint) 
   { const c = GAME.player.car; camPos.set(c.x - Math.cos(c.yaw) * 6.2, 2.0, -(c.y - Math.sin(c.yaw) * 6.2)); }
   $('toast').hidden = true; toastT = 0;
   updatePanels(); updateButtons();
+  if (fresh && !GAME.noDraw) gfx.prepare();
 }
 
 // ---------- models (each car's GLB is a base64 script, loaded when first needed) ----------
@@ -549,7 +566,7 @@ function weatherLight() {
   else if (w === 'snow') { F.color.set(0x141a26); hemi.intensity = 0.11; }
   if (dull) { F.near = Math.min(F.near, w === 'snow' ? 40 : 90); F.far = Math.min(F.far, w === 'snow' ? 750 : 1500); stars.visible = false; }
 }
-function applyLod() { if (GAME.track) GAME.track.lodK = (gfx.q === 'low' ? 0.7 : 1) * (GAME.dyn?.lod ?? 1); }
+function applyLod() { blobM.opacity = gfx.Q.shadow ? 0.45 : 0.72; if (GAME.track) GAME.track.lodK = (gfx.q === 'low' ? 0.7 : 1) * (GAME.dyn?.lod ?? 1); }
 function applyView() {
   const v = GAME.track.view; ground.visible = !GAME.track.ownGround; const vd = { ultra: 9000, high: 7000, medium: 4000, low: 2400 }[gfx.q] || 7000; applyLod(); GAME.viewFar = v ? Math.min(v.far, vd + 1000) : 3000; GAME.track.viewDist = vd; if (GAME.track.facade) GAME.track.facade.userData.room.value = { ultra: 170, high: 120, medium: 85, low: 45 }[gfx.q] || 85;
   sky.scale.setScalar(v ? 4 : 1); stars.scale.setScalar(v ? 4 : 1);
@@ -896,11 +913,12 @@ function frame(now) {
   gfx.sky.position.set(car.x, 0, -car.y); clouds.position.set(car.x, 0, -car.y); clouds.material.uniforms.uTime.value = now / 1000;
   gfx.setSpeed(Math.max(0, Math.min(1, (car.speed * 3.6 - 90) / 140)) * (CAMS[GAME.cam].rigid ? 0.6 : 1));
   sky.position.set(car.x, 0, -car.y); stars.position.set(car.x, 0, -car.y);
-  sun.position.set(car.x + gfx.sunDir.x * 160, gfx.sunDir.y * 160, -car.y + gfx.sunDir.z * 160); sun.target.position.set(car.x, 0, -car.y);
+  sunShade.place(car.x, -car.y, gfx.sunDir); if ((sunShade.age += dt) > 6) { sunShade.age = 0; sunShade.dirty = true; }
   if (tr.city) cityHud(dt);
   { const Q = car.strut, run = GAME.started && !GAME.paused; audio.suspension(run ? Math.max(...Q) : 0, run && Q.some(q => q >= 1), car.speed, 1 / 60); }
   const maxSlip = Math.max(...car.kap.map(Math.abs), ...car.alpha.map(a => Math.abs(a) * 1.1));
   audio.update(car.misfire > 0 ? car.rpm * (1 + (Math.random() - 0.5) * 0.10 * car.misfire) * (Math.sin(GAME.simT * car.rpm / 9.55 / 4) > 0.6 ? 1 - 0.12 * car.misfire : 1) : car.rpm, P.ctl.thr * (car.misfire > 0 && Math.random() < 0.3 ? 0.2 : 1), car.speed, GAME.started && !GAME.paused && car.speed > 3 && car.surfaceMu[0] > 0.9 ? Math.max(0, Math.min(1, (maxSlip - (car.vx < -0.5 ? 0.45 : 0.14)) * 4)) : 0, { health: car.engK, misfire: car.misfire, grass: car.surfaceMu[0] < 0.9 && car.speed > 0.5 && weather.id !== 'snow', snow: weather.id === 'snow', spin: Math.abs(car.w[2] * car.spec.rr - car.vx), shift: car.shiftT > 0, reverse: car.reverse, flat: car.flat.some(Boolean) });
+  P.vis.outside = !CAMS[GAME.cam].rigid;
   updateCamera(dt, now / 1000);
   if (washM.on) { washM.keys = input; if (!GAME.look) washM.camera(camera, car, dt); washM.update(dt, camera, audio); }
   else if (tr.washSt) { const inB = tr.washSt.bayOf(car) >= 0; if (!inB) GAME.washSkip = false; $('washgo').hidden = !(inB && car.speed < 0.6 && !GAME.washSkip); }
@@ -909,35 +927,38 @@ function frame(now) {
   smoke.setViewport(gfx.ih || renderer.domElement.height, camera.fov);
   hud(dt); drawMinimap();
   if (GAME.noDraw) return;   // network tests: logic only
+  workLamp(P.vis, car);
   if (!GAME.night) updateReflections(car); else GAME.player.vis.setEnvMap(null);
   updateMirrors();
-  renderer.info.reset(); renderer.shadowMap.needsUpdate = true; gfx.render();
+  renderer.info.reset(); renderer.shadowMap.needsUpdate = true; gfx.timed(() => gfx.render());
   // adaptive resolution: keep phones near 60 fps (or at least smooth) without the user touching settings
   // first the resolution within the sharp range, then the drawing distance of small things; both come back when there is headroom
-  { const D = GAME.dyn = GAME.dyn || { t: 0, n: 0, acc: 0, lod: 1, good: 0, warm: 0 }; const fdt = Math.min(0.25, raw || 0.016); D.warm += fdt; if (D.warm > 3) { D.acc += fdt; D.n++; }
+  { const D = GAME.dyn = GAME.dyn || { t: 0, n: 0, acc: 0, lod: 1, good: 0, warm: 0, slow: 0 }; const fdt = Math.min(0.25, raw || 0.016); D.warm += fdt; if (D.warm > 3) { D.acc += fdt; D.n++; }
     if (D.acc > 1.6 && !GAME.manual && GAME.started && !GAME.paused) { const T = Math.max(PACE.cap, PACE.hz / Math.max(1, Math.floor((PACE.hz + 4) / PACE.cap))) / 60; const fps = D.n / D.acc; D.acc = 0; D.n = 0; GAME.fps = Math.round(fps);
-      if (fps < 48 * T) { D.good = 0; if (!gfx.atFloor) gfx.setScale((gfx.scale || 1) - (fps < 32 * T ? 0.14 : 0.07)); else if (fps < 40 * T && D.lod > 0.45) { D.lod -= 0.15; applyLod(); } }
-      else if (fps > 56 * T && ++D.good >= 2) { D.good = 0; if (D.lod < 1) { D.lod = Math.min(1, D.lod + 0.1); applyLod(); } else gfx.setScale((gfx.scale || 1) + 0.06); } } }
+      const room = 1000 / (60 * T), hot = gfx.gpu > room * 0.6, cool = !gfx.gpu || gfx.gpu < room * 0.38;   // the chip should rest about half of the time: that is what keeps the laptop and the phone cool
+      if (fps < 48 * T || hot) { D.good = 0; if (!gfx.atFloor) gfx.setScale((gfx.scale || 1) - (fps < 32 * T ? 0.14 : 0.07)); else if ((fps < 44 * T || gfx.gpu > room * 0.75) && D.lod > 0.45) { D.lod -= 0.15; applyLod(); } else if (fps < 42 * T && PACE.cap === 60 && ++D.slow >= 3) { PACE.cap = 30; D.slow = 0; toast('Включил ровные 30 кадров: устройству тяжело'); } }
+      else if (fps > 56 * T && cool && ++D.good >= 2) { D.good = 0; D.slow = 0; if (D.lod < 1) { D.lod = Math.min(1, D.lod + 0.1); applyLod(); } else gfx.setScale((gfx.scale || 1) + 0.06); } } }
 }
 
 function updatePanels() {
   $('street').hidden = !GAME.track?.city; $('tourbox').hidden = !GAME.tour; $('racebox').hidden = !(GAME.track?.closed); $('driftbox').hidden = GAME.mode !== 'drift'; $('dragbox').hidden = GAME.mapId !== 'drag'; $('resultbox').hidden = true;
 }
+const TXT = {}; function txt(id, v) { v = String(v); if (TXT[id] !== v) { TXT[id] = v; $(id).textContent = v; } }   // the page is laid out again only when a number really changed
 function hud(dt) {
   const P = GAME.player, car = P.car;
-  $('spd').textContent = Math.round(Math.abs(car.vx) * 3.6);
+  txt('spd', Math.round(Math.abs(car.vx) * 3.6));
   const SPc = car.spec, seq = SPc.trans === 'seq';
-  $('gear').textContent = car.reverse ? 'R' : seq ? (car.speed < 0.2 && P.ctl.thr < 0.05 ? 'N' : String(car.gear)) : (car.speed < 0.2 && P.ctl.thr < 0.05 ? 'D' : 'D' + car.gear);
+  txt('gear', car.reverse ? 'R' : seq ? (car.speed < 0.2 && P.ctl.thr < 0.05 ? 'N' : String(car.gear)) : (car.speed < 0.2 && P.ctl.thr < 0.05 ? 'D' : 'D' + car.gear));
   $('rpmbar').style.width = (Math.min(1, car.rpm / (SPc.limit + 800)) * 100).toFixed(1) + '%'; $('rpmbar').classList.toggle('red', car.rpm > SPc.limit - (seq ? 400 : 250));
   if (seq && car.gear > (GAME._gear || 1) && P.ctl.thr > 0.5) audio.shiftCut(); GAME._gear = car.gear;
-  $('rpm').textContent = Math.round(car.rpm / 10) * 10;
+  txt('rpm', Math.round(car.rpm / 10) * 10);
   const lamp = (id, on) => $(id).classList.toggle('on', !!on);
   const blink = (GAME.simT % 0.8) < 0.42;
   lamp('l-abs', car.absActive && car.speed > 1); lamp('l-asr', car.tcCut > 0.05 || car.espActive); lamp('l-esp', !car.esp);
   lamp('l-low', GAME.lights && !GAME.high); lamp('l-high', GAME.high); lamp('l-left', (GAME.hazard || GAME.ind === -1) && blink); lamp('l-right', (GAME.hazard || GAME.ind === 1) && blink);
   { const t = car.tT, tr2 = Math.round((t[2] + t[3]) / 2), tf = Math.round((t[0] + t[1]) / 2), el = $('tyre'); el.textContent = `шины ${tf}°/${tr2}°`; el.style.color = tr2 > 125 ? '#ff6a4d' : tr2 > 70 ? '#4be07a' : ''; }
-  $('odo').textContent = (car.odo / 1000).toFixed(1) + ' км';
-  $('gl').textContent = (Math.hypot(car.ax, car.ay) / G).toFixed(2).replace('.', ',') + ' g';
+  txt('odo', (car.odo / 1000).toFixed(1) + ' км');
+  txt('gl', (Math.hypot(car.ax, car.ay) / G).toFixed(2).replace('.', ',') + ' g');
   $('offroad').hidden = !(car.surfaceMu.filter(m => m < 0.9).length >= 2);
   // countdown
   const cd = $('count');
@@ -1013,7 +1034,7 @@ function mpAddRemote(p) {
   loadModel(p.car).then(model => {
     if (mp.remotes.get(p.id) !== r) return;
     const spec = CARS[p.car].spec;
-    r.vis = new CarVisual(scene, model, { paint: paintsOf(p.car)[(p.paint | 0) % 5].hex, beam: false, smoke: null, spec }); if (p.rim && RIMS.some(q => q.id === p.rim)) r.vis.setRims(p.rim);
+    r.vis = new CarVisual(scene, model, { paint: paintsOf(p.car)[(p.paint | 0) % 5].hex, beam: false, smoke: null, spec }); addBlob(r.vis); if (p.rim && RIMS.some(q => q.id === p.rim)) r.vis.setRims(p.rim);
     r.ghost = { x: 0, y: 0, yaw: 0, vx: 0, vy: 0, ax: 0, ay: 0, steer: 0, wang: [0, 0, 0, 0], rpm: 900, speed: 0, reverse: false, gear: 1, spec, env: weather.env, misfire: 0, odo: 0, esp: true, depth: [0, 0, 0, 0],
       surfaceMu: [0, 0, 0, 0], w: [0, 0, 0, 0], alpha: [0, 0, 0, 0], kap: [0, 0, 0, 0], fz: [0, 0, 0, 0] };
     r.vis.root.visible = false; mpLabel(r);
@@ -1157,12 +1178,13 @@ window.__game = {
     const inv = GAME.player.vis.root.matrixWorld.clone().invert(); return rc.intersectObject(GAME.player.vis.root, true).slice(0, 4).map(h => ({ p: h.point.clone().applyMatrix4(inv).toArray().map(x => +x.toFixed(3)), nrm: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).transformDirection(inv).toArray().map(x => +x.toFixed(3)) : null, uv: h.uv ? [h.uv.x, h.uv.y].map(x => +x.toFixed(3)) : null, n: h.object.name, m: (Array.isArray(h.object.material) ? h.object.material[0] : h.object.material).name || h.object.material.type, op: h.object.material.opacity, tr: h.object.material.transparent, d: +h.distance.toFixed(2) }));
   },
   setup(map, mode, paint = 0) { GAME.mapId = map; GAME.mode = mode; setupSession(map, mode, paint); GAME.started = true; GAME.paused = false; $('intro').hidden = true; },
+  renderer, gfx,
   force(o) { Object.assign(forced, o); }, free: FREE, teleport(x, y, yaw) { GAME.player.car.reset(x, y, yaw); camPos.set(x - Math.cos(yaw) * 6.2, 2.0, -(y - Math.sin(yaw) * 6.2)); }, city: () => { const t = GAME.track; return t.city ? { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, buildings: t.buildingCount, trees: t.treeCount, lamps: t.lampCount, colliders: t.colliders.length, patches: t.patchCount, tour: GAME.tour && { i: GAME.tour.i, done: GAME.tour.done, t: GAME.tour.t }, seen: [...GAME.seenLM] } : null; }, mu: () => GAME.player.car.surfaceMu.slice(), slip: () => { const c = GAME.player.car; return [Math.atan2(c.vy, Math.max(Math.abs(c.vx), 0.5)), c.r, c.speed]; }, setTune(p) { GAME.tunePreset = p; GAME.tune = { ...tunePresets(GAME.carId)[p][1] }; }, selectCar, T3: THREE, smokeObj: () => smoke, car: () => GAME.carId, carObj: () => GAME.player.car, visObj: () => GAME.player.vis, carReady: () => loaded && !!models[GAME.carId] && GAME.player?.car.spec.id === GAME.carId, tune: () => ({ ...GAME.player.car.tune, esp: GAME.player.car.esp }), trk: () => GAME.track, isWater: () => !!GAME.track.isWater?.(GAME.player.car.x, GAME.player.car.y), sceneStats: () => { const c = {}; GAME.track.group.traverse(o => { if (!o.isMesh) return; const k = (o.isInstancedMesh ? 'inst:' : '') + (o.material.name || o.material.type) ; c[k] = (c[k] || 0) + 1; }); return c; }, quality: q => { gfx.setQuality(q); applyShadowQuality(); resize(); applyView(); }, camPos: () => [camPos.x, camPos.y, camPos.z], key(k, v) { input[k] = v; }, command,
   auto(on) { GAME.autoPlayer = on; if (GAME.player) GAME.player.ai = null; },
   // run the full game logic (bots, collisions, laps, timing, drift) without rendering
   fast(seconds, step = 1 / 60) { for (let t = 0; t < seconds; t += step) { tick(step); for (const e of GAME.ents) { e.maxLat = Math.max(e.maxLat || 0, Math.abs(e.lat || 0)); e.vis.update(e.car, step, {}, GAME.simT); } smoke.update(step); if (GAME.traffic) GAME.traffic.update(step, GAME.player.car, GAME.ents.map(e => e.car), (GAME.trT = (GAME.trT || 0) + step), GAME.night, null); } },
   trunkBox() { const b = new THREE.Box3(); const t = GAME.player.vis.parts.Trunk; if (!t) return null; t.updateWorldMatrix(true, true); b.setFromObject(t); const r = GAME.player.vis.root.position; return { minY: b.min.y, maxY: b.max.y, cx: (b.min.x + b.max.x) / 2 - r.x, cz: (b.min.z + b.max.z) / 2 - r.z }; },
-  doorBox(name) { const b = new THREE.Box3(); const d = GAME.player.vis.parts[name]; d.updateWorldMatrix(true, true); b.setFromObject(d); const r = GAME.player.vis.root.position; return { min: [b.min.x - r.x, b.min.y, b.min.z - r.z], max: [b.max.x - r.x, b.max.y, b.max.z - r.z] }; },
+  doorBox(name) { const b = new THREE.Box3(); const d = GAME.player.vis.parts[name]; d.updateWorldMatrix(true, true); b.setFromObject(d, true); const r = GAME.player.vis.root.position; return { min: [b.min.x - r.x, b.min.y, b.min.z - r.z], max: [b.max.x - r.x, b.max.y, b.max.z - r.z] }; },
   autopilot(seconds, kmh = 120) {   // endless-road autopilot (kept from v1 tests)
     const P = GAME.player, car = P.car, tr = GAME.track;
     for (let t = 0; t < seconds; t += 0.02) {

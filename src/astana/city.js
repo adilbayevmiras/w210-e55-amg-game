@@ -11,6 +11,7 @@ import { T } from './textures.js';
 import { REAL, SHAPES } from './real.js';
 import * as ST from './street.js';
 import { WashStation, BAY } from '../wash.js';
+import { batchCity, freeze } from '../batch.js';
 import { tileMesh } from '../slim.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -57,11 +58,11 @@ function ribbonGeo(pts, w, y, vScale, closed = false, uMeters = false) {
 }
 function roadTexture(lanes, oneway = false) {
   const W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  g.fillStyle = '#3b3d41'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#5b5853'; g.fillRect(0, 0, W, H);
   const d = g.getImageData(0, 0, W, H); for (let i = 0; i < d.data.length; i += 4) { const n = (Math.random() - 0.5) * 22; d.data[i] += n; d.data[i + 1] += n; d.data[i + 2] += n + 1; } g.putImageData(d, 0, 0);
   // wheel-track darkening
   const nl = oneway ? lanes : lanes, width = nl * 3.5 + 1, mpx = W / width;
-  g.fillStyle = 'rgba(20,20,22,0.18)'; for (let l = 0; l < nl; l++) { const x0 = (0.5 + l * 3.5) * mpx; g.fillRect(x0 + 0.7 * mpx, 0, 0.6 * mpx, H); g.fillRect(x0 + 2.2 * mpx, 0, 0.6 * mpx, H); }
+  g.fillStyle = 'rgba(20,20,22,0.11)'; for (let l = 0; l < nl; l++) { const x0 = (0.5 + l * 3.5) * mpx; g.fillRect(x0 + 0.7 * mpx, 0, 0.6 * mpx, H); g.fillRect(x0 + 2.2 * mpx, 0, 0.6 * mpx, H); }
   g.fillStyle = '#e9e9e4';
   g.fillRect(0.25 * mpx, 0, 0.15 * mpx, H); g.fillRect(W - 0.4 * mpx, 0, 0.15 * mpx, H);
   if (!oneway && nl >= 2) { g.fillRect(W / 2 - 0.25 * mpx, 0, 0.12 * mpx, H); g.fillRect(W / 2 + 0.13 * mpx, 0, 0.12 * mpx, H); }
@@ -91,7 +92,7 @@ export function asphaltShading(mat) {
   return mat;
 }
 function asphaltTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#3b3d41'; g.fillRect(0, 0, 256, 256);
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#5b5853'; g.fillRect(0, 0, 256, 256);
   const d = g.getImageData(0, 0, 256, 256); for (let i = 0; i < d.data.length; i += 4) { const n = (Math.random() - 0.5) * 22; d.data[i] += n; d.data[i + 1] += n; d.data[i + 2] += n + 1; } g.putImageData(d, 0, 0);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
 }
@@ -126,6 +127,7 @@ export class AstanaTrack {
     this.buildRiver(); this.buildRoads(); this.buildRaster(); this.buildGround(); this.buildRoadMeshes();
     this.buildLandmarks(); this.buildPaving(); this.buildFountains(); this.buildEmbankments(); this.buildMalls(); this.buildDistrict(); this.buildWash(); this.buildReal(); this.buildBuildings(); this.buildStreet(); this.buildTrees(); this.buildLamps(); this.buildParkedCars(); this.district.finish();
     this.tileAll(); this.buildMinimapCanvas(); this.buildMarker();
+    this.batch();
     this.pts = this.roadPts; // used by generic code for respawn fallbacks
   }
   // everything that lies along all the streets at once (kerbs alone are 700 000 triangles) is cut into tiles
@@ -133,6 +135,17 @@ export class AstanaTrack {
     this.lodT = []; const big = []; this.group.updateMatrixWorld(true);
     this.group.traverse(o => { if (!o.isMesh || o.isInstancedMesh || !o.geometry.attributes.position) return; const g = o.geometry, n = (g.index ? g.index.count : g.attributes.position.count) / 3; g.computeBoundingSphere(); if (n > 1500 && g.boundingSphere.radius > 900 && o.parent === this.group) big.push(o); });
     for (const o of big) { const u = o.userData; tileMesh(o, u.cell || 520, u.far || 0, this.lodT); }
+  }
+  batch() {
+    const M = batchCity(this.group, [this.marker, this.water?.isMesh ? this.water : null]), sw = L => { if (L) for (const l of L) if (M.has(l.m)) l.m = M.get(l.m); };
+    for (const L of [this.lod, this.lodB, this.lodT, this.lodP, this.lodD]) sw(L); for (const q of this.district.parts || []) if (M.has(q.o)) q.o = M.get(q.o); for (const [, im] of this.district.trainM || []) im.castShadow = false;
+    this.lods = [[this.lod, 0], [this.lodT, 0.55], [this.lodP, 0.55], [this.lodD, 0]]; freeze(this.group, [this.marker]);
+  }
+  // which tiles are near enough: worked out again after a few metres, not every frame
+  cullFar(car) {
+    const k = this.lodK || 1, q = this.lq; if (q && Math.hypot(car.x - q[0], car.y - q[1]) < 5 && q[2] === k && q[3] === this.viewDist) return; this.lq = [car.x, car.y, k, this.viewDist]; const x = car.x, y = car.y;
+    this.district?.cull(x, y); for (const [L, lo] of this.lods) if (L) { const f = Math.max(lo, k); for (const l of L) l.m.visible = Math.hypot(l.x - x, l.y - y) < l.r * f + 5; }
+    if (this.lodB) for (const l of this.lodB) l.m.visible = Math.hypot(l.x - x, l.y - y) < l.r + (this.viewDist || 7000);
   }
   // ---------------------------------------------------------------- data
   buildRiver() {
@@ -742,13 +755,9 @@ const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alph
   }
   update(s, car) {
     const t = (performance.now() - this.t0) / 1000;
-    if (this.eye) this.eye.value.set(car ? car.x : 0, 0, car ? -car.y : 0); if (car) this.district?.cull(car.x, car.y);
-    if (car && this.lod) { const k = this.lodK || 1; for (const l of this.lod) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r * k; }
-    if (car && this.lodB) for (const l of this.lodB) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r + (this.viewDist || 7000);
+    if (this.eye) this.eye.value.set(car ? car.x : 0, 0, car ? -car.y : 0); if (car) this.cullFar(car);
     if (this.water) this.water.userData.time.value = t;
     if (this.crownMat) this.crownMat.userData.time.value = t; if (this.facade) this.facade.userData.time.value = t;
-    if (car) for (const L of [this.lodT, this.lodP]) if (L) { const k = Math.max(0.55, this.lodK || 1); for (const l of L) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r * k; }
-    if (car && this.lodD) { const k = this.lodK || 1; for (const l of this.lodD) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r * k; }
     if (this.district) this.district.update(t);
     if (this.sigM) { const c = t % 44, st = [c < 18 ? 'g' : c < 21 ? 'y' : 'r', c < 22 ? 'r' : c < 40 ? 'g' : c < 43 ? 'y' : 'r']; for (const [g, k, m] of this.sigM) m.emissiveIntensity = st[g] === k ? (this.night ? 2.2 : 3.2) : 0; }
     if (this.marker.visible) this.marker.material.opacity = 0.16 + Math.sin(t * 3) * 0.06;

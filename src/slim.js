@@ -30,7 +30,22 @@ export function slimCar(vis) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); if (wantC) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(base > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
     const m = new THREE.Mesh(g, G.mat); m.name = 'slim'; m.castShadow = G.cs; m.receiveShadow = true; m.renderOrder = G.ro; m.userData.nodent = !G.dent; m.userData.own = G.list.every(o => o.userData.own); for (const o of G.list) { o.geometry = EMPTY; o.visible = false; if (!o.children.length) o.removeFromParent(); } G.own.add(m);
   }
+  shadowShells(vis, root, move, stop);
   vis.slim = [before, count(root)];
+}
+// the shadow of a car is drawn from one joined shell per moving part instead of a hundred separate pieces; trim inside the cabin and small bits do not matter for it
+export const SHELLS = new Set(); const shellMat = new THREE.MeshBasicMaterial();
+function shadowShells(vis, root, move, stop) {
+  root.updateMatrixWorld(true); const by = new Map(); vis.shells = [];
+  const walk = (o, own) => { if (stop.has(o) || (!o.visible && !move.has(o))) return; if (move.has(o)) own = o; if (o.isMesh && o.castShadow && !o.isInstancedMesh && o.geometry.attributes.position && !o.material.map?.isCanvasTexture) (by.get(own) || by.set(own, []).get(own)).push(o); for (const c of o.children) walk(c, own); };
+  walk(root, root);
+  for (const [own, L] of by) {
+    const inv = new THREE.Matrix4().copy(own.matrixWorld).invert(), pos = [], idx = [], sc = 500 * own.matrixWorld.getMaxScaleOnAxis(); let base = 0;
+    for (const o of L) { const g = o.geometry; o.castShadow = false; if (!g.boundingSphere) g.computeBoundingSphere(); if (g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() < 0.13 || o.userData.own) continue; const M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), p = g.attributes.position, I = g.index, n = I ? I.count : p.count, map = new Map(), f = M.determinant() < 0;
+      for (let t = 0; t + 2 < n; t += 3) for (const k of f ? [0, 2, 1] : [0, 1, 2]) { const j = I ? I.getX(t + k) : t + k; V.fromBufferAttribute(p, j).applyMatrix4(M); const key = Math.round(V.x * sc) * 4e8 + Math.round(V.y * sc) * 2e4 + Math.round(V.z * sc); let q = map.get(key); if (q === undefined) { q = base++; map.set(key, q); pos.push(V.x, V.y, V.z); } idx.push(q); } }
+    if (!idx.length) continue; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(base > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1)); g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, shellMat); m.name = 'shell'; m.castShadow = true; m.visible = false; m.userData.keep = true; m.raycast = () => {}; own.add(m); vis.shells.push(m); SHELLS.add(m);
+  }
 }
 const EMPTY = new THREE.BufferGeometry(); EMPTY.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
 const wasteful = g => g.index && g.attributes.position.count > g.index.count * 1.5;

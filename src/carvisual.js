@@ -8,7 +8,7 @@ import { Windscreen } from './windscreen.js';
 import { Damage } from './damage.js';
 import { DETAIL, detailCar } from './detail.js';
 import { buildHood, bayUpdate } from './hood.js';
-import { slimCar } from './slim.js';
+import { slimCar, SHELLS } from './slim.js';
 import { RIMS, fitment, rimGeometry, brakeGeometry, tyreGeometry, tyreMaterials, discTexture, flange } from './rims.js';
 
 const BEAM_ANGLE = 0.5; const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -183,7 +183,7 @@ export class CarVisual {
     if (isW) this.hangDoorSkins();
     this.dirt = new Dirt(this);
     slimCar(this);
-    this.revLight = new THREE.PointLight(0xffffff, 0, 7, 2); this.revLight.position.set(this.meta ? this.meta.box[0] - 0.15 : this.kind === 'gt3' ? -2.45 : -2.6, 0.75, 0); this.root.add(this.revLight);
+    this.revLight = new THREE.PointLight(0xffffff, 0, 7, 2); this.revLight.position.set(this.meta ? this.meta.box[0] - 0.15 : this.kind === 'gt3' ? -2.45 : -2.6, 0.75, 0); this.root.add(this.revLight); this.revLight.visible = false;
     Object.assign(this, { pitch: 0, roll: 0, dp: 0, dr: 0, doorA: 0, trunkA: 0, doors: false, trunk: false, skidLast: [null, null, null, null] });
   }
 
@@ -671,7 +671,7 @@ export class CarVisual {
     solid(0.02, 0.05, 0.05, -1.965, 0.115, 0.32, new THREE.MeshStandardMaterial({ color: 0xd8dde0, roughness: 0.6 }));
     solid(0.10, 0.07, 0.42, -1.82, 0.085, -0.26, new THREE.MeshStandardMaterial({ color: 0xa11414, roughness: 0.55 }));     // warning triangle
     body.add(box); this.bootBox = box; box.visible = false;
-    this.bootLamp = new THREE.PointLight(0xffe2b4, 0, 1.6, 1.8); this.bootLamp.position.set(-1.80, 0.42, 0); body.add(this.bootLamp);
+    this.bootLamp = new THREE.PointLight(0xffe2b4, 0, 1.6, 1.8); this.bootLamp.position.set(-1.80, 0.42, 0); body.add(this.bootLamp); this.bootLamp.visible = false;
   }
   // live instrument cluster of the W210: green indicator arrows, high-beam / fog / lights / ESP / ABS / brake lamps, fuel and coolant, digital odometer and selector position
   drawCluster(car, st) {
@@ -732,7 +732,7 @@ export class CarVisual {
       this.speedNeedle.rotation.z = (114 - 228 * this.gaugeV / 260) * Math.PI / 180; this.revNeedle.rotation.z = (120 - 240 * this.gaugeR / 7) * Math.PI / 180;
       this.engT = Math.min(87, (this.engT ?? 40) + dt * (0.25 + car.rpm / 6000)); this.fuelNeedle.rotation.z = (-124 + 98 * Math.max(0.05, 0.78 - car.odo / 500000)) * Math.PI / 180; this.tempNeedle.rotation.z = (124 - 98 * (this.engT - 40) / 120) * Math.PI / 180;
     }
-    if (this.drawScreens && (this.scrT += dt) > 0.066) { this.drawScreens(this, car, { lights, high, fog, hand: car.hand, thr: car.thr, temp: car.env && car.env.temp, engine: car.misfire > 0 || (this.dmg && this.dmg.state.front > 0.6) }, this.scrT); this.scrT = 0; if (this.ambient) this.ambient.color.setHex(this.ambientHex || 0x2f86ff).multiplyScalar(night ? 1 : 0.35); }
+    if (this.drawScreens && (this.scrT += dt) > (this.outside ? 0.5 : 0.066)) { this.drawScreens(this, car, { lights, high, fog, hand: car.hand, thr: car.thr, temp: car.env && car.env.temp, engine: car.misfire > 0 || (this.dmg && this.dmg.state.front > 0.6) }, this.scrT); this.scrT = 0; if (this.ambient) this.ambient.color.setHex(this.ambientHex || 0x2f86ff).multiplyScalar(night ? 1 : 0.35); }
     if (this.domeLamp) this.domeLamp.intensity = this.hoodA > 0.05 ? (night ? 0.9 : 0.15) : this.doorA > 0.05 ? 0.9 : night ? 0.10 : 0;
     this.dirt.night = night; this.dirt.update(car, dt, this.root);
     if (dt > 0 && car.misfire > 0) { const j = car.misfire * 0.0035 * Math.max(0.25, 1 - car.speed / 12); this.roll += (Math.random() - 0.5) * j; this.pitch += (Math.random() - 0.5) * j * 0.5; }   // the body shivers on an uneven idle
@@ -776,6 +776,7 @@ export class CarVisual {
       this.fogLight.intensity = fog ? wFog.peak * (night ? 3.2 : 1.6) * (car.env && car.env.snow && night ? 0.4 : 1) : 0;
     }
     this.revLight.intensity = car.reverse && night ? 1.2 : 0;
+    { const on = !!lights || !!fog; if (this.beam) { this.beam.visible = on; this.beam.castShadow = on; } if (this.fogLight) this.fogLight.visible = on; }   // a lamp that is off must not exist for the shaders: every pixel of the city would pay for it
     // tyre smoke from the contact patches: sliding speed = longitudinal slip speed + lateral sliding
     if (this.smoke && dt > 0) {
       for (let i = 0; i < 4; i++) {
@@ -799,6 +800,9 @@ export class CarVisual {
       }
     }
   }
-  remove(scene) { scene.remove(this.root); if (this.bumpers) for (const b of Object.values(this.bumpers)) if (b.fly) scene.remove(b.g); }
+  remove(scene) { scene.remove(this.root); if (this.bumpers) for (const b of Object.values(this.bumpers)) if (b.fly) scene.remove(b.g);
+    // give the memory of the video card back: every restart and every car change used to leave the old car in it
+    for (const m of this.shells || []) SHELLS.delete(m); this.root.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [].concat(o.material)) for (const k of ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'aoMap']) if (m[k]?.isCanvasTexture || m[k]?.isDataTexture) m[k].dispose(); });
+  }
 }
 export { WPOS };

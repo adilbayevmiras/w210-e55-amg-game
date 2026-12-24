@@ -3,20 +3,16 @@ import facCol from './facade/col.webp';
 import facMask from './facade/mask.webp';
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 
+import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { Upscaler, UPSCALE } from './upscale.js';
 
 export const QUALITY = {
-  ultra: { label: 'Ультра', pr: 2.0, mp: 9, shadow: 4096, shadowBox: 70, bloom: 1.0, smaa: true, grade: true },
-  high: { label: 'Высокая', pr: 1.5, mp: 4.5, shadow: 2048, shadowBox: 45, bloom: 0.5, smaa: false, grade: true },
-  medium: { label: 'Средняя', pr: 2.0, mp: 3.5, shadow: 1024, shadowBox: 28, bloom: 0, smaa: false, grade: false },
-  low: { label: 'Телефон', pr: 2.0, mp: 2.5, shadow: 0, shadowBox: 20, bloom: 0, smaa: false, grade: false, low: true },   // phones: no shadows or post-processing, short draw distance, light LOD
+  ultra: { label: 'Ультра', pr: 2.0, mp: 6, shadow: 4096, shadowBox: 70, bloom: 0.5, grade: true },
+  high: { label: 'Высокая', pr: 1.5, mp: 4.5, shadow: 2048, shadowBox: 45, bloom: 0.5, grade: true },
+  medium: { label: 'Средняя', pr: 2.0, mp: 3.5, shadow: 1024, shadowBox: 28, bloom: 0, grade: false },
+  low: { label: 'Телефон', pr: 2.0, mp: 2.5, shadow: 0, shadowBox: 20, bloom: 0, grade: false, low: true },   // phones: no shadows or post-processing, short draw distance, light LOD
 };
 
 // Film curve for every quality level. The stock one washes colours out towards white; this keeps the hue, warms the daylight a little
@@ -28,61 +24,58 @@ vec3 ACESFilmicToneMapping(vec3 color) {
   color *= mix(1.0, mix(0.80, 1.0, smoothstep(0.0, 0.30, l)), day); float p = max(color.r, max(color.g, color.b)) + 1e-5; return mix(filmC(color), color * (filmC(vec3(p)).x / p), 0.5);
 }
 vec3 stockACES(`);
-// cinematic grade: slight contrast S-curve, warm highlights / cool shadows, vignette (runs before tone mapping, in linear HDR)
-const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, vignette: { value: 0.32 }, warm: { value: 1.0 }, night: { value: 0 } },
-  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float vignette; uniform float warm; uniform float night; varying vec2 vUv;
-    void main(){
-      vec4 c = texture2D(tDiffuse, vUv);
-      float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-      vec3 shadowTint = mix(vec3(0.99, 1.0, 1.015), vec3(0.9, 0.96, 1.12), night);
-      vec3 hiTint = mix(vec3(1.05, 1.0, 0.94), vec3(1.0, 0.98, 0.95), night);
-      float t = smoothstep(0.05, 1.2, l);
-      c.rgb *= mix(shadowTint, hiTint, t * warm);
-      c.rgb = mix(vec3(l), c.rgb, 1.08);                           // a touch more saturation
-      vec2 d = vUv - 0.5; float v = 1.0 - dot(d, d) * vignette * 2.2;
-      c.rgb *= clamp(v, 0.0, 1.0);
-      gl_FragColor = c;
-    }`,
-};
-
-const PrepShader = {
-  uniforms: { tDiffuse: { value: null }, speed: { value: 0 }, ca: { value: 0 } },
-  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float speed; uniform float ca; varying vec2 vUv;
-    // a single NaN / infinite pixel would spread over the whole picture through the bloom: test the bits, compilers drop x != x
+// Everything after the 3D picture in one pass: speed blur, glow, grade (slight contrast S-curve, warm highlights / cool shadows, vignette), film curve, display colours.
+// It used to be five full-screen passes through multisampled float buffers, the hottest part of the frame.
+const finishMat = () => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, toneMapped: false, blending: THREE.NoBlending,
+  uniforms: { tDiffuse: { value: null }, tBloom: { value: null }, bloomK: { value: 0 }, speed: { value: 0 }, vignette: { value: 0.32 }, warm: { value: 1.0 }, night: { value: 0 }, toneMappingExposure: { value: 1 } },
+  vertexShader: 'precision highp float; in vec3 position; in vec2 uv; out vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: `precision highp float; precision highp sampler2D;
+    uniform sampler2D tDiffuse, tBloom; uniform float bloomK, speed, vignette, warm, night; in vec2 vUv; out vec4 outC;
+    #include <tonemapping_pars_fragment>
+    #include <colorspace_pars_fragment>
+    // a broken (NaN / infinite) pixel becomes black: test the bits, compilers drop x != x
     bool bad(float x){ return (floatBitsToUint(x) & 0x7f800000u) == 0x7f800000u; }
     vec3 safe(vec3 c){ if (bad(c.r) || bad(c.g) || bad(c.b)) return vec3(0.0); return clamp(c, 0.0, 16.0); }
     void main(){
-      vec2 d = vUv - 0.5; float r = length(d);
-      vec3 c = safe(texture2D(tDiffuse, vUv).rgb);
-      if (ca > 0.0) { vec2 o = d * r * ca; c.r = safe(texture2D(tDiffuse, vUv + o).rgb).r; c.b = safe(texture2D(tDiffuse, vUv - o).rgb).b; }
-      if (speed > 0.01) {                              // radial speed blur, strongest at the screen edges
-        vec3 acc = c; float w = 1.0;
-        for (int i = 1; i <= 6; i++) { float t = float(i) / 6.0 * speed * 0.045 * smoothstep(0.12, 0.6, r); acc += safe(texture2D(tDiffuse, vUv - d * t).rgb); w += 1.0; }
-        c = acc / w;
-      }
-      gl_FragColor = vec4(c, 1.0);
-    }`,
-};
+      vec2 d = vUv - 0.5; float r2 = dot(d, d); vec3 c = safe(texture(tDiffuse, vUv).rgb);
+      if (speed > 0.01) { float e = smoothstep(0.12, 0.6, sqrt(r2)); if (e > 0.0) { vec3 a = c; for (int i = 1; i <= 5; i++) a += safe(texture(tDiffuse, vUv - d * (float(i) * 0.2 * speed * 0.045 * e)).rgb); c = a / 6.0; } }
+      if (bloomK > 0.0) c += texture(tBloom, vUv).rgb * bloomK;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722)), t = smoothstep(0.05, 1.2, l);
+      c *= mix(mix(vec3(0.99, 1.0, 1.015), vec3(0.9, 0.96, 1.12), night), mix(vec3(1.05, 1.0, 0.94), vec3(1.0, 0.98, 0.95), night), t * warm);
+      c = mix(vec3(l), c, 1.08); c *= clamp(1.0 - r2 * vignette * 2.2, 0.0, 1.0);
+      outC = sRGBTransferOETF(vec4(ACESFilmicToneMapping(c), 1.0));
+    }` });
+// the stock bloom without its last step (drawing itself back into the big multisampled picture)
+class Glow extends UnrealBloomPass {
+  make(r, tex) {
+    const Q = this.fsQuad, ac = r.autoClear; r.autoClear = false; const run = (m, t) => { Q.material = m; r.setRenderTarget(t); Q.render(r); };
+    this.highPassUniforms.tDiffuse.value = tex; this.highPassUniforms.luminosityThreshold.value = this.threshold; run(this.materialHighPassFilter, this.renderTargetBright); let src = this.renderTargetBright;
+    for (let i = 0; i < this.nMips; i++) { const m = this.separableBlurMaterials[i], u = m.uniforms; u.colorTexture.value = src.texture; u.direction.value = UnrealBloomPass.BlurDirectionX; run(m, this.renderTargetsHorizontal[i]); u.colorTexture.value = this.renderTargetsHorizontal[i].texture; u.direction.value = UnrealBloomPass.BlurDirectionY; run(m, this.renderTargetsVertical[i]); src = this.renderTargetsVertical[i]; }
+    const u = this.compositeMaterial.uniforms; u.bloomStrength.value = this.strength; u.bloomRadius.value = this.radius; u.bloomTintColors.value = this.bloomTintColors; run(this.compositeMaterial, this.renderTargetsHorizontal[0]); r.autoClear = ac; return this.renderTargetsHorizontal[0].texture;
+  }
+}
+
 // procedural cloud layer on a dome: fbm noise drifting with the wind, lit from the sun side
-export function cloudDome(radius) {
+// the noise is drawn once into a texture that repeats; per pixel the sky then needs two reads instead of forty noise steps
+function cloudTexture(renderer) {
+  const N = 1024, rt = new THREE.WebGLRenderTarget(N, N, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: 4 });
+  const q = new FullScreenQuad(new THREE.ShaderMaterial({ depthTest: false, toneMapped: false, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }', fragmentShader: `varying vec2 vUv;
+    float h(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 97.31); }
+    float n(vec2 p, float w){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec2 a = mod(i, w), b = mod(i + 1.0, w); return mix(mix(h(a), h(vec2(b.x, a.y)), f.x), mix(h(vec2(a.x, b.y)), h(b), f.x), f.y); }
+    void main(){ float v = 0.0, a = 0.5, w = 16.0; for (int i = 0; i < 5; i++) { v += a * n(vUv * w + vec2(float(i) * 3.0), w); w *= 2.0; a *= 0.5; } gl_FragColor = vec4(v, v, v, 1.0); }` }));
+  const p = renderer.getRenderTarget(); renderer.setRenderTarget(rt); q.render(renderer); renderer.setRenderTarget(p); q.dispose(); return rt.texture;
+}
+export function cloudDome(radius, renderer) {
   const m = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, fog: false, side: THREE.BackSide,
-    uniforms: { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uCover: { value: 0.46 } },
+    uniforms: { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0, 1, 0) }, uCover: { value: 0.46 }, tN: { value: cloudTexture(renderer) } },
     vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-      uniform float uTime; uniform vec3 uSun; uniform float uCover; varying vec3 vDir;
-      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-      float fbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * n(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return v; }
+      uniform float uTime; uniform vec3 uSun; uniform float uCover; uniform sampler2D tN; varying vec3 vDir;
       void main(){
         if (vDir.y < 0.02) discard;
         vec2 uv = vDir.xz / (vDir.y + 0.12) * 1.6 + vec2(uTime * 0.006, uTime * 0.002);
-        float d = fbm(uv); float d2 = fbm(uv + uSun.xz * 0.06);
+        float d = texture2D(tN, uv / 16.0).r, d2 = texture2D(tN, (uv + uSun.xz * 0.06) / 16.0).r;
         float a = smoothstep(uCover, uCover + 0.28, d);
         float light = clamp(0.6 + (d - d2) * 4.0, 0.25, 1.15);
         vec3 col = mix(vec3(0.62, 0.66, 0.74), vec3(1.0, 0.97, 0.92), light);
@@ -99,7 +92,7 @@ export class Graphics {
     this.renderer = renderer; this.scene = scene; this.camera = camera;
     this.pmrem = new THREE.PMREMGenerator(renderer);
     // physical (Preetham) sky; rendered into a PMREM so paint, glass and water reflect the real sky
-    this.sky = new Sky(); this.sky.scale.setScalar(9000); this.sky.frustumCulled = false;
+    this.sky = new Sky(); this.sky.scale.setScalar(9000); this.sky.frustumCulled = false; this.sky.renderOrder = 50;   // after the city: only the open sky is worked out
     const u = this.sky.material.uniforms; u.turbidity.value = 5.5; u.rayleigh.value = 1.35; u.mieCoefficient.value = 0.0035; u.mieDirectionalG.value = 0.86;
     this.sunDir = new THREE.Vector3(); this.setSun(28, 215);
     this.skyScene = new THREE.Scene(); this.envRT = null;
@@ -123,35 +116,27 @@ export class Graphics {
   }
   k() { return (UPSCALE[this.up] || UPSCALE.off)[1]; }
   inner() { return this.ratio() * this.k() * (this.scale || 1); }   // what the 3D scene is drawn at
-  outer() { if (this.direct || this.k() === 1) return this.inner(); return Math.max(this.inner(), Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(8e6 / Math.max(1, innerWidth * innerHeight)))); }
+  outer() { if (this.direct || this.k() === 1) return this.inner(); return Math.max(this.inner(), Math.min(window.devicePixelRatio || 1, 2, Math.sqrt((this.q === 'ultra' ? 8e6 : 3.8e6) / Math.max(1, innerWidth * innerHeight)))); }
   setQuality(q) {
     this.q = q; const Q = QUALITY[q] || QUALITY.high; this.Q = Q;
     this.scale = this.scale || 1; this.scaler = this.scaler || new Upscaler(); this.renderer.setPixelRatio(this.outer());
-    if (this.composer) { this.composer.dispose?.(); this.composer = null; }
-    const w = innerWidth, h = innerHeight;
-    if (Q.bloom > 0 || Q.grade || Q.smaa) {
-      const ext = this.renderer.extensions, floatOK = ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float');
-      const rt = new THREE.WebGLRenderTarget(w, h, { type: floatOK ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: (Q.smaa || !floatOK) ? 0 : 4 });
-      const c = new EffectComposer(this.renderer, rt); c.setPixelRatio(this.inner()); c.setSize(w, h); c.renderToScreen = false;
-      c.addPass(new RenderPass(this.scene, this.camera));
-      this.prep = new ShaderPass(PrepShader); this.prep.uniforms.ca.value = 0; c.addPass(this.prep);
-      if (Q.bloom > 0) { this.bloom = new UnrealBloomPass(new THREE.Vector2(w * Q.bloom, h * Q.bloom), 0.45, 0.55, 0.9); c.addPass(this.bloom); } else this.bloom = null;
-      if (Q.grade) { this.grade = new ShaderPass(GradeShader); c.addPass(this.grade); } else this.grade = null;
-      c.addPass(new OutputPass());
-      if (Q.smaa) c.addPass(new SMAAPass(w * this.inner(), h * this.inner()));
-      this.composer = c;
-    } else { this.bloom = null; this.grade = null; this.prep = null; }
+    const w = innerWidth, h = innerHeight; this.dropTargets();
+    if (Q.grade) {
+      const ext = this.renderer.extensions; this.float = ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float'); this.finish = this.finish || new FullScreenQuad(finishMat());
+      this.bloom = Q.bloom > 0 && this.float ? new Glow(new THREE.Vector2(w * Q.bloom, h * Q.bloom), 0.45, 0.55, 0.9) : null; this.composer = true;
+    } else { this.bloom = null; this.composer = false; }
     this.blackFrames = 0; this.checkN = 0;
     this.setNight(this.night || false);
   }
   setNight(n) {
     this.night = n;
-    if (this.bloom) { this.bloom.strength = n ? 0.5 : 0.18; this.bloom.threshold = n ? 1.5 : 4.5; this.bloom.radius = n ? 0.45 : 0.3; }   // only real light sources bloom, never sunlit paint or glass
-    if (this.grade) { this.grade.uniforms.night.value = n ? 1 : 0; this.grade.uniforms.vignette.value = n ? 0.42 : 0.3; }
+    if (this.bloom) { this.bloom.strength = 0.5; this.bloom.threshold = 1.5; this.bloom.radius = 0.45; }   // only real light sources glow, and only at night
+    if (this.finish) { const u = this.finish.material.uniforms; u.night.value = n ? 1 : 0; u.vignette.value = n ? 0.42 : 0.3; }
   }
+  dropTargets() { for (const k of ['hdr', 'ldr', 'rt']) { this[k]?.dispose(); this[k] = null; } this.bloom?.dispose(); this.bloom = null; }
   resize(w, h) {
     const i = this.inner(); this.renderer.setPixelRatio(this.outer()); this.renderer.setSize(w, h, false); this.iw = Math.max(1, Math.floor(w * i)); this.ih = Math.max(1, Math.floor(h * i));
-    if (this.composer) { this.composer.setPixelRatio(i); this.composer.setSize(w, h); if (this.bloom) this.bloom.resolution.set(w * this.Q.bloom, h * this.Q.bloom); }
+    if (this.composer) { this.hdr?.setSize(this.iw, this.ih); this.ldr?.setSize(this.iw, this.ih); this.bloom?.setSize(this.iw * this.Q.bloom, this.ih * this.Q.bloom); }
   }
   // dynamic resolution: drop the render scale when frames get slow, raise it again when there is headroom
   setScale(s) {
@@ -159,13 +144,26 @@ export class Graphics {
     const full = this.ratio(), low = Math.max(0.6, Math.min(1, (this.k() < 1 ? 1.0 : 1.25) / (full * this.k()))); s = Math.max(low, Math.min(1, s)); this.atFloor = s <= low + 0.01; if (Math.abs(s - (this.scale || 1)) < 0.01) return; this.scale = s;
     this.resize(innerWidth, innerHeight);
   }
-  setSpeed(v) { if (this.prep) this.prep.uniforms.speed.value = this.Q.grade ? v : 0; }
+  setSpeed(v) { if (this.finish) this.finish.material.uniforms.speed.value = v; }
+  // every shader is prepared before the drive, not at the moment something first comes into view (that was a freeze in the middle of the road)
+  prepare() { const r = this.renderer, p = r.getRenderTarget(); this.render(); r.setRenderTarget(this.direct ? null : this.composer ? this.hdr : this.rt); r.compile(this.scene, this.camera); r.setRenderTarget(p); }
+  // how long the graphics chip really works on a frame (where the browser tells it): the resolution then follows the load, not only the frame rate
+  timed(fn) {
+    const gl = this.renderer.getContext(); if (this.tq === undefined) { this.tq = gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.tn = 0; this.gpu = 0; }
+    const T = this.tq; if (!T) return fn();
+    if (this.tw) { if (gl.getQueryParameter(this.tw, gl.QUERY_RESULT_AVAILABLE)) { const ms = gl.getQueryParameter(this.tw, gl.QUERY_RESULT) / 1e6; if (!gl.getParameter(T.GPU_DISJOINT_EXT) && ms > 0 && ms < 200) this.gpu = this.gpu ? this.gpu * 0.8 + ms * 0.2 : ms; gl.deleteQuery(this.tw); this.tw = null; } return fn(); }
+    if (++this.tn % 10) return fn(); const q = gl.createQuery(); gl.beginQuery(T.TIME_ELAPSED_EXT, q); try { fn(); } finally { gl.endQuery(T.TIME_ELAPSED_EXT); this.tw = q; }
+  }
   render() {
     const r = this.renderer;
     if (this.direct) r.render(this.scene, this.camera);
     else {
       let tex;
-      if (this.composer) { this.composer.render(); tex = this.composer.readBuffer.texture; }
+      if (this.composer) {
+        if (!this.hdr) { this.hdr = new THREE.WebGLRenderTarget(this.iw, this.ih, { type: this.float ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 4 }); this.ldr = new THREE.WebGLRenderTarget(this.iw, this.ih, { depthBuffer: false }); this.bloom?.setSize(this.iw * this.Q.bloom, this.ih * this.Q.bloom); }
+        r.setRenderTarget(this.hdr); r.render(this.scene, this.camera); const u = this.finish.material.uniforms, glow = this.bloom && this.night; u.tBloom.value = glow ? this.bloom.make(r, this.hdr.texture) : null; u.bloomK.value = glow ? 1 : 0;
+        u.tDiffuse.value = this.hdr.texture; u.toneMappingExposure.value = r.toneMappingExposure; r.setRenderTarget(this.ldr); this.finish.render(r); tex = this.ldr.texture;
+      }
       else {
         // 8-bit picture in display colours, the same as drawing straight to the canvas (the flag makes three.js apply tone mapping and sRGB here too)
         if (!this.rt) { this.rt = new THREE.WebGLRenderTarget(4, 4, { samples: 4 }); this.rt.texture.colorSpace = THREE.SRGBColorSpace; this.rt.texture.internalFormat = 'RGBA8'; this.rt.isXRRenderTarget = true; }
@@ -175,7 +173,7 @@ export class Graphics {
       this.scaler.draw(r, tex, tex.image.width, tex.image.height, r.domElement.width, r.domElement.height, !this.composer);
     }
     // safety net: if the post-processing chain outputs a black screen on this GPU, fall back to direct rendering
-    if (!this.direct && this.checkN < 400 && (++this.checkN % 10 === 0)) {
+    if (!this.direct && this.checkN < 200 && (++this.checkN % 25 === 0)) {
       const gl = this.renderer.getContext(), px = new Uint8Array(4); let lit = 0;
       for (const [fx, fy] of [[0.5, 0.75], [0.25, 0.5], [0.75, 0.5], [0.5, 0.3]]) { gl.readPixels(Math.floor(gl.drawingBufferWidth * fx), Math.floor(gl.drawingBufferHeight * fy), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); if (px[0] + px[1] + px[2] > 6) lit++; }
       this.blackFrames = lit ? 0 : this.blackFrames + 1;
