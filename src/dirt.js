@@ -4,8 +4,14 @@ import * as THREE from 'three';
 const G = [58, 28, 28], MIN = [-2.80, 0.0, -1.18], SIZE = [5.4, 2.05, 2.36];
 const data = new Uint8Array(G[0] * G[1] * G[2] * 4); for (let i = 0; i < data.length; i += 4) data[i + 1] = 255;
 const tex = new THREE.Data3DTexture(data, ...G); tex.format = THREE.RGBAFormat; tex.type = THREE.UnsignedByteType; tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.unpackAlignment = 1; tex.needsUpdate = true;
-const U = { uDirt: { value: 0 }, uDirtCol: { value: new THREE.Color(0x4a3f33) }, uCarInv: { value: new THREE.Matrix4() }, uWash: { value: tex }, uWashMin: { value: new THREE.Vector3(...MIN) }, uWashSize: { value: new THREE.Vector3(...SIZE) }, uWashOn: { value: 0 }, uRain: { value: 0 }, uDT: { value: 0 }, uCabin: { value: 0 }, uCabA: { value: new THREE.Vector4() }, uCabB: { value: new THREE.Vector4() }, uCabC: { value: new THREE.Vector4() }, uArch: { value: new THREE.Vector2(0.62, -1.95) } };   // one set: only the player's car drives it
-const done = new WeakSet();
+const U = { uDirt: { value: 0 }, uDirtCol: { value: new THREE.Color(0x4a3f33) }, uCarInv: { value: new THREE.Matrix4() }, uWash: { value: tex }, uWashMin: { value: new THREE.Vector3(...MIN) }, uWashSize: { value: new THREE.Vector3(...SIZE) }, uWashOn: { value: 0 }, uRain: { value: 0 }, uDT: { value: 0 }, uCabin: { value: 0 }, uFill: { value: new THREE.Color(0) }, uCabA: { value: new THREE.Vector4() }, uCabB: { value: new THREE.Vector4() }, uCabC: { value: new THREE.Vector4() }, uArch: { value: new THREE.Vector2(0.62, -1.95) } };   // one set: only the player's car drives it
+const done = new WeakSet(), lit = new WeakSet();
+// light that comes in through the windows and bounces around the cabin: stronger near the glass, weaker in the footwells
+const CABHEAD = 'uniform float uCabin; uniform vec3 uFill; uniform vec4 uCabA, uCabB, uCabC; varying vec3 vCar;', CABIN = `float zl = vCar.y < uCabA.w ? uCabA.x : mix(uCabA.y, uCabA.z, (vCar.y - uCabA.w) / (uCabB.y - uCabA.w)), cabin = uCabin * step(abs(vCar.z), zl) * step(uCabB.x, vCar.y) * step(vCar.y, uCabB.y) * step(vCar.x, uCabB.z - (vCar.y - uCabC.x) * uCabB.w - 0.05) * step(uCabC.y + max(0.0, vCar.y - uCabC.z) * uCabC.w + 0.05, vCar.x);`;
+// native interiors come with flat plastic: a fine leather grain, only close up
+const GRAIN = `if (cabin > 0.5 && metalnessFactor < 0.85) { if (CABMET) { vec3 cc = diffuseColor.rgb; float mx = max(cc.r, max(cc.g, cc.b)), st = (mx - min(cc.r, min(cc.g, cc.b))) / max(mx, 0.02); metalnessFactor = 0.85 * smoothstep(0.22, 0.45, mx) * (1.0 - smoothstep(0.10, 0.25, st)); roughnessFactor = mix(0.62, 0.32, metalnessFactor); diffuseColor.rgb *= 1.0 - 0.35 * metalnessFactor; } float ds = length(vViewPosition), k = 1.0 - smoothstep(0.9, 2.2, ds); if (k > 0.0) { float hh = (gV(vCar * 520.0) * 0.6 + gV(vCar * 240.0) * 0.4) * 0.00035 * k; vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition), r1 = cross(dy, normal), r2 = cross(normal, dx); float dt = dot(dx, r1); normal = normalize(abs(dt) * normal - sign(dt) * (dFdx(hh) * r1 + dFdy(hh) * r2)); roughnessFactor = max(roughnessFactor, 0.42); } }`;
+const GRAINF = `float gH(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); } float gV(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(gH(i), gH(i + vec3(1,0,0)), f.x), mix(gH(i + vec3(0,1,0)), gH(i + vec3(1,1,0)), f.x), f.y), mix(mix(gH(i + vec3(0,0,1)), gH(i + vec3(1,0,1)), f.x), mix(gH(i + vec3(0,1,1)), gH(i + vec3(1,1,1)), f.x), f.y), f.z); }`;
+const FILL = `if (IN > 0.5) { float dk = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)); diffuseColor.rgb += (1.0 - metalnessFactor) * LIFT * exp(-dk * 14.0); float up = inverseTransformDirection(normal, viewMatrix).y, ht = smoothstep(uCabB.x - 0.05, uCabA.w + 0.05, vCar.y); totalEmissiveRadiance += (diffuseColor.rgb + 0.012) * (1.0 - 0.7 * metalnessFactor) * uFill * (0.72 + 0.38 * up) * mix(0.42, 1.0, ht); }`;
 export class Dirt {
   constructor(vis) { this.vis = vis; this.amount = 0; this.wax = 0; this.patch(); }
   reset() { for (let i = 0; i < data.length; i += 4) { data[i] = 0; data[i + 1] = 255; data[i + 2] = 0; data[i + 3] = 0; } tex.needsUpdate = true; U.uWashOn.value = 0; }
@@ -16,16 +22,18 @@ export class Dirt {
     else if (D && v.ws && v.ws.ok) { const c = D.cab, s = v.ws, x = s.at(0, 0).x, xt = s.at(0, s.LEN).x; U.uCabA.value.set(c.zlo, c.z0, c.z1, c.belt); U.uCabB.value.set(c.y0, c.y1, x + 0.12, (x - xt) / (s.Y1 - s.Y0)); U.uCabC.value.set(s.Y0, ...c.rear); }
   }
   patch() {
+    const native = /^(lc300|x7)$/.test(this.vis.kind);
     this.vis.root.traverse(o => { if (!o.isMesh || /interior|steering|chassis0(0[1-9]1|17|20|21|23)/i.test(o.name)) return; for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
       if (!m || !m.isMeshStandardMaterial || done.has(m) || o.userData.own || (m.emissiveMap && m.map === m.emissiveMap) || /interior|steering/i.test(m.name || '')) continue; done.add(m);
       const prev = m.onBeforeCompile, key = m.customProgramCacheKey(); m.onBeforeCompile = function (sh, r) { prev && prev.call(this, sh, r); Object.assign(sh.uniforms, U);
         sh.vertexShader = 'uniform mat4 uCarInv; varying vec3 vCar;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vCar = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
-        sh.fragmentShader = `uniform float uDirt, uWashOn, uRain, uCabin, uDT; uniform vec4 uCabA, uCabB, uCabC; uniform vec2 uArch; uniform vec3 uDirtCol, uWashMin, uWashSize; uniform highp sampler3D uWash; varying vec3 vCar;
+        sh.fragmentShader = `uniform float uDirt, uWashOn, uRain, uDT; ${CABHEAD} uniform vec2 uArch; uniform vec3 uDirtCol, uWashMin, uWashSize; uniform highp sampler3D uWash;
+          ${GRAINF}
           float dH(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
           float dN(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(dH(i), dH(i + vec3(1,0,0)), f.x), mix(dH(i + vec3(0,1,0)), dH(i + vec3(1,1,0)), f.x), f.y), mix(mix(dH(i + vec3(0,0,1)), dH(i + vec3(1,0,1)), f.x), mix(dH(i + vec3(0,1,1)), dH(i + vec3(1,1,1)), f.x), f.y), f.z); }
         ` + sh.fragmentShader.replace('#include <lights_physical_fragment>', `
           // W210: surfaces inside the cabin (door cards, pillars, dashboard) stay dry and clean
-          float zl = vCar.y < uCabA.w ? uCabA.x : mix(uCabA.y, uCabA.z, (vCar.y - uCabA.w) / (uCabB.y - uCabA.w)), cabin = uCabin * step(abs(vCar.z), zl) * step(uCabB.x, vCar.y) * step(vCar.y, uCabB.y) * step(vCar.x, uCabB.z - (vCar.y - uCabC.x) * uCabB.w - 0.05) * step(uCabC.y + max(0.0, vCar.y - uCabC.z) * uCabC.w + 0.05, vCar.x);
+          ${CABIN}
           vec4 wsh = uWashOn > 0.5 ? texture(uWash, (vCar - uWashMin) / uWashSize) : vec4(0.0, 1.0, 0.0, 0.0);
           #ifndef NO_DIRT
           if (cabin > 0.5) { wsh = vec4(0.0); }
@@ -51,12 +59,19 @@ export class Dirt {
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.93, 0.96) * (0.82 + 0.2 * b2), f); roughnessFactor = mix(roughnessFactor, 0.75, f); metalnessFactor *= 1.0 - f; diffuseColor.a += (1.0 - diffuseColor.a) * f; vDirtK = max(vDirtK, f);
             float hh = (b1 * 0.02 + b2 * 0.006) * f; vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition), r1 = cross(dy, normal), r2 = cross(normal, dx); float det = dot(dx, r1); normal = normalize(abs(det) * normal - sign(det) * (dFdx(hh) * r1 + dFdy(hh) * r2));
           }
+          ${GRAIN.replace('CABMET', native ? 'true' : 'false')}
+          ${FILL.replace('IN', 'cabin').replace('LIFT', 'vec3(0.020)')}
           #include <lights_physical_fragment>
           #ifdef USE_CLEARCOAT
             material.clearcoat *= 1.0 - clamp(vDirtK * 1.5, 0.0, 1.0); material.clearcoat = max(material.clearcoat, wax);
           #endif`).replace('void main() {', 'float vDirtK = 0.0;\nvoid main() {'); };
-      m.customProgramCacheKey = () => key + '|dirt2'; m.needsUpdate = true;
+      m.customProgramCacheKey = () => key + '|dirt4' + native; m.needsUpdate = true;
     } });
+    // seats, dashboard, door cards: they take no dirt, only the cabin light
+    if (this.vis.kind === 'w210' || this.vis.det) this.vis.root.traverse(o => { if (!o.isMesh || Array.isArray(o.material)) return; const m = o.material; if (!m.isMeshStandardMaterial || done.has(m) || lit.has(m)) return; lit.add(m); const own = !!o.userData.own, prev = m.onBeforeCompile, key = m.customProgramCacheKey();
+      m.onBeforeCompile = function (sh, r) { prev && prev.call(this, sh, r); Object.assign(sh.uniforms, U); sh.vertexShader = 'uniform mat4 uCarInv; varying vec3 vCar;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vCar = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
+        sh.fragmentShader = CABHEAD + '\n' + (own ? '' : GRAINF + '\n') + sh.fragmentShader.replace('#include <lights_physical_fragment>', (own ? '' : CABIN + GRAIN.replace('CABMET', native ? 'true' : 'false')) + FILL.replace('IN', own ? 'uCabin' : 'cabin').replace('LIFT', own ? 'vec3(0.012)' : 'vec3(0.022)') + '\n#include <lights_physical_fragment>'); };
+      m.customProgramCacheKey = () => key + '|cab' + (own ? 1 : native ? 2 : 0); m.needsUpdate = true; });
   }
   update(car, dt, root) {
     if (!this.player) return; this.cabin(); root.updateMatrixWorld(); U.uCarInv.value.copy(root.matrixWorld).invert(); const E = car.env, off = car.surfaceMu.filter(m => m < 0.9).length / 4;
@@ -68,6 +83,7 @@ export class Dirt {
     // water left from the wash runs off within three seconds of leaving the bay or driving away
     if (this.wetT > 0 && dt > 0 && (this.left || car.speed > 1.5)) { this.wetT -= dt; this.dryA = (this.dryA || 0) + dt; if (this.dryA > 0.12) { const q = this.dryA * 100; this.dryA = 0; for (let i = 3; i < data.length; i += 4) if (data[i]) data[i] = Math.max(0, data[i] - q); tex.needsUpdate = true; } }
     { const r = E.aqua ? 1 : E.snow ? 0.18 : 0; U.uRain.value += (r - U.uRain.value) * Math.min(1, dt * (r > U.uRain.value ? 0.8 : 1.5 + car.speed * 0.05)); U.uDT.value = (U.uDT.value + dt) % 3000; if (U.uRain.value < 0.02 && !r) U.uRain.value = 0; }
+    { const n = this.night ? 1 : 0, k = this.fillK = this.fillK === undefined || !dt ? n : this.fillK + (n - this.fillK) * Math.min(1, dt * 2), d = (E.aqua || E.snow ? 0.30 : 0.42) * (1 - k); U.uFill.value.setRGB(d * 1.06 + 0.020 * k, d * 1.0 + 0.021 * k, d * 0.93 + 0.026 * k); }
     U.uDirt.value = this.amount; this._c = this._c || new THREE.Color(); this._c.setHex(E.snow || E.id === 'ice' ? 0x767470 : off > 0.4 || E.aqua ? 0x3f3225 : 0x6b6152); if (dt > 0) U.uDirtCol.value.lerp(this._c, 0.02);
   }
   // spray at a point of the car (car frame). tool: foam | water | wax | dry

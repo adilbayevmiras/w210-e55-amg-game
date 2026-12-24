@@ -21,7 +21,7 @@ export class Smoke {
   constructor(scene, max = 1100) {
     this.max = max; this.n = 0; this.head = 0;
     this.p = new Float32Array(max * 3); this.v = new Float32Array(max * 3); this.age = new Float32Array(max).fill(1e9); this.life = new Float32Array(max);
-    this.size = new Float32Array(max); this.alpha = new Float32Array(max); this.rot = new Float32Array(max); this.dark = new Float32Array(max);
+    this.size = new Float32Array(max); this.alpha = new Float32Array(max); this.rot = new Float32Array(max); this.dark = new Float32Array(max); this.sz = new Float32Array(max).fill(1); this.am = new Float32Array(max).fill(1);
     // camera-facing instanced quads (not GL points: phones clamp point size, which cut big puffs into squares)
     const g = new THREE.InstancedBufferGeometry(); const base = new THREE.PlaneGeometry(1, 1);
     g.index = base.index; g.setAttribute('position', base.attributes.position); g.setAttribute('uv', base.attributes.uv);
@@ -30,14 +30,14 @@ export class Smoke {
     g.instanceCount = max;
     this.mat = new THREE.ShaderMaterial({
       uniforms: { map: { value: puffTexture() }, tint: { value: new THREE.Color(0xb9bdc2) }, light: { value: 1.0 } },
-      vertexShader: `attribute vec3 ipos; attribute float isize; attribute float ialpha; attribute float irot; attribute float idark; varying float vD; varying float vA; varying vec2 vUv; varying float vShade; varying float vH;
-        void main(){ vec4 mv = modelViewMatrix * vec4(ipos, 1.0); float s = sin(irot), c = cos(irot);
+      vertexShader: `attribute vec3 ipos; attribute float isize; attribute float ialpha; attribute float irot; attribute float idark; varying float vD; varying float vA; varying vec2 vUv; varying float vShade; varying float vH; varying float vS;
+        void main(){ vS = isize; vec4 mv = modelViewMatrix * vec4(ipos, 1.0); float s = sin(irot), c = cos(irot);
           vec2 q = mat2(c, -s, s, c) * position.xy * isize; mv.xy += q;
-          float d = -mv.z; vA = ialpha * smoothstep(0.8, 4.0, d);          // fade puffs at the lens so smoke never whites out the screen
+          float d = -mv.z; vA = min(1.0, ialpha) * (isize < 1.1 ? smoothstep(0.3, 1.2, d) : smoothstep(0.8, 4.0, d));          // fade puffs at the lens so smoke never whites out the screen
           vShade = (0.72 + 0.3 * clamp(position.y + 0.5, 0.0, 1.0)) * (0.80 + 0.42 * fract(float(gl_InstanceID) * 0.618));          // lit from above, darker underneath
           vD = idark; vH = ipos.y + q.y; vUv = uv; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform sampler2D map; uniform vec3 tint; uniform float light; varying float vD; varying float vA; varying vec2 vUv; varying float vShade; varying float vH;
-        void main(){ vec4 t = texture2D(map, vUv); float a = t.a * vA * smoothstep(-0.05, 0.45, vH); if (a < 0.004) discard;   // fades into the ground instead of being cut by it
+      fragmentShader: `uniform sampler2D map; uniform vec3 tint; uniform float light; varying float vD; varying float vA; varying vec2 vUv; varying float vShade; varying float vH; varying float vS;
+        void main(){ vec4 t = texture2D(map, vUv); float a = t.a * vA * smoothstep(-0.05, vS < 1.1 ? 0.10 : 0.45, vH); if (a < 0.004) discard;   // fades into the ground instead of being cut by it
           gl_FragColor = vec4(mix(tint, vec3(0.028, 0.026, 0.024), vD) * vShade * light * (0.42 + 0.95 * t.r), min(1.0, a * (1.0 + vD * 0.9))); }`,
       transparent: true, depthWrite: false,
     });
@@ -55,9 +55,11 @@ export class Smoke {
       const i = this.head; this.head = (this.head + 1) % this.max;
       this.p[i * 3] = x + (Math.random() - 0.5) * 0.25; this.p[i * 3 + 1] = 0.15 + y + Math.random() * 0.1; this.dark[i] = dark; this.p[i * 3 + 2] = z + (Math.random() - 0.5) * 0.25;
       this.v[i * 3] = vx * 0.35 + (Math.random() - 0.5) * 1.2; this.v[i * 3 + 1] = 0.35 + up + Math.random() * 0.5; this.v[i * 3 + 2] = vz * 0.35 + (Math.random() - 0.5) * 1.2;
-      this.age[i] = 0; this.life[i] = 2.6 + Math.random() * 1.8; this.rot[i] = (Math.random() - 0.5) * 1.6;
+      this.sz[i] = this.am[i] = 1; this.age[i] = 0; this.life[i] = 2.6 + Math.random() * 1.8; this.rot[i] = (Math.random() - 0.5) * 1.6;
     }
   }
+  // one small puff with its own size, density and life (exhaust)
+  puff(x, y, z, vx, vy, vz, sz, a, dark, life) { const i = this.head; this.head = (this.head + 1) % this.max; const r = () => Math.random() - 0.5; this.p[i * 3] = x + r() * 0.03; this.p[i * 3 + 1] = y + r() * 0.02; this.p[i * 3 + 2] = z + r() * 0.03; this.v[i * 3] = vx + r() * 0.35; this.v[i * 3 + 1] = vy + r() * 0.15; this.v[i * 3 + 2] = vz + r() * 0.35; this.dark[i] = dark; this.sz[i] = sz; this.am[i] = a; this.age[i] = 0; this.life[i] = life; this.rot[i] = r() * 6; }
   update(dt) {
     let live = 0;
     for (let i = 0; i < this.max; i++) {
@@ -67,8 +69,8 @@ export class Smoke {
       const drag = Math.exp(-1.6 * dt);
       this.v[i * 3] *= drag; this.v[i * 3 + 2] *= drag; this.v[i * 3 + 1] = this.v[i * 3 + 1] * Math.exp(-0.8 * dt) + 0.05 * dt;
       this.p[i * 3] += this.v[i * 3] * dt; this.p[i * 3 + 1] += this.v[i * 3 + 1] * dt; this.p[i * 3 + 2] += this.v[i * 3 + 2] * dt;
-      this.size[i] = 0.7 + 4.6 * Math.sqrt(t);
-      this.alpha[i] = (this.spray ? 0.2 : 0.34) * Math.min(1, t * 6) * Math.pow(1 - t, 1.5);
+      this.size[i] = (0.7 + 4.6 * Math.sqrt(t)) * this.sz[i];
+      this.alpha[i] = (this.spray ? 0.2 : 0.34) * Math.min(1, t * (this.sz[i] < 1 ? 14 : 6)) * Math.pow(1 - t, 1.5) * this.am[i] * (this.sz[i] < 1 && this.spray ? 1.6 : 1);
       this.rot[i] += dt * (i % 2 ? 0.22 : -0.22);
     }
     this.live = live;

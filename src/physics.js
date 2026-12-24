@@ -158,7 +158,7 @@ export class Car {
     Object.assign(this, { x, y, yaw, vx: 0, vy: 0, r: 0, w: [0, 0, 0, 0], wang: [0, 0, 0, 0], rpm: this.spec.idle, gear: 1, clutch: 0, shiftT: 0, shiftTo: 1,
       ax: 0, ay: 0, tcCut: 0, tcInt: 0, lockup: false, absActive: false, upTimer: 0, reverse: false, esp: true, espActive: false,
       steer: 0, kap: [0, 0, 0, 0], alpha: [0, 0, 0, 0], fz: [0, 0, 0, 0], surfaceMu: [1, 1, 1, 1], odo: 0,
-      tT: [22, 22, 22, 22], lineLock: false, misfire: 0, mfP: 0, aRel: [0, 0, 0, 0], depth: [0, 0, 0, 0], dig: [0, 0, 0, 0], stuck: 0, snowRes: 0, pit: [null, null, null, null], packed: 0, flat: this.flat || [0, 0, 0, 0], engK: this.engK ?? 1 });
+      tT: [22, 22, 22, 22], lineLock: false, misfire: 0, mfP: 0, aRel: [0, 0, 0, 0], depth: [0, 0, 0, 0], dig: [0, 0, 0, 0], stuck: 0, snowRes: 0, pit: [null, null, null, null], packed: 0, flat: this.flat || [0, 0, 0, 0], strut: this.strut || [0, 0, 0, 0], engK: this.engK ?? 1 });
   }
   get speed() { return Math.hypot(this.vx, this.vy); }
   ratio() { const S = this.spec; return (this.reverse ? -S.rev : S.gears[this.gear - 1]) * this.tune.final; }
@@ -177,9 +177,14 @@ export class Car {
     const fzf = M * G * B_R / WB - M * this.ax * H_CG / WB + down * S.aeroF, fzr = M * G * A_F / WB + M * this.ax * H_CG / WB + down * (1 - S.aeroF);
     const T = this.tune, lt = M * this.ay * H_CG, dff = lt * T.rollF / S.trackF, dfr = lt * (1 - T.rollF) / S.trackR;
     const fz = [fzf / 2 - dff / 2, fzf / 2 + dff / 2, fzr / 2 - dfr / 2, fzr / 2 + dfr / 2].map(f => Math.max(50, f));
+    // a torn strut holds nothing: its corner drops on the bump stop, the load moves to the neighbours
+    const Q = this.strut; for (let i = 0; i < 4; i++) if (Q[i] >= 1) { const d = fz[i] * 0.34; fz[i] -= d; fz[i ^ 1] += d * 0.55; fz[i ^ 2] += d * 0.45; }
     this.fz = fz;
     const pos = [[A_F, S.trackF / 2], [A_F, -S.trackF / 2], [-B_R, S.trackR / 2], [-B_R, -S.trackR / 2]];
-    const delta = [steer, steer, 0, 0], rad = [S.rf, S.rf, S.rr, S.rr];
+    const delta = [steer, steer, 0, 0]; this.susT = (this.susT || 0) + dt;
+    // worn joints let the wheel wander a little; without the strut the wheel leans in, toes out and shakes, a front one hardly follows the steering
+    for (let i = 0; i < 4; i++) if (Q[i] > 0.15) { const sd = i % 2 ? -1 : 1, sh = Math.sin(this.susT * (9 + 2.3 * i)) * Math.min(1, v / 8); delta[i] = Q[i] >= 1 ? delta[i] * 0.62 + sd * (0.060 + 0.022 * sh + 0.05 * brake) : delta[i] + sd * Q[i] * (0.006 + 0.008 * sh); }
+    const rad = [S.rf, S.rf, S.rr, S.rr];
     const E = this.env, cyw = Math.cos(this.yaw), syw = Math.sin(this.yaw); let Fx = 0, Fy = 0, Mz = 0, snowR = 0; const fxt = [0, 0, 0, 0];
     for (let i = 0; i < 4; i++) {
       const [px, py] = pos[i];
@@ -212,7 +217,8 @@ export class Car {
         }
       }
       if (S.slide && (E.id === 'clear' || E.aqua)) wmu *= tyreGrip(this.tT[i]);
-      let [fxl, fyl] = tyre(kappa, alpha, fz[i], this.surfaceMu[i] * wmu * (1 - 0.38 * this.flat[i]) * (i < 2 ? T.gripF : T.gripR), S, soft); if (this.flat[i] && v > 0.3) { Fx -= Math.sign(vl) * 0.045 * fz[i]; Mz += Math.sign(vl) * py * 0.045 * fz[i]; }
+      let [fxl, fyl] = tyre(kappa, alpha, fz[i], this.surfaceMu[i] * wmu * (1 - 0.38 * this.flat[i]) * (Q[i] >= 1 ? 0.62 : 1 - 0.10 * Q[i]) * (i < 2 ? T.gripF : T.gripR), S, soft); if (this.flat[i] && v > 0.3) { Fx -= Math.sign(vl) * 0.045 * fz[i]; Mz += Math.sign(vl) * py * 0.045 * fz[i]; }
+      if (Q[i] >= 1 && v > 0.3) { Fx -= Math.sign(vl) * 0.085 * fz[i]; Mz += Math.sign(vl) * py * 0.085 * fz[i]; }   // the tyre rubs in the arch
       if (v < 0.5) fyl *= v / 0.5;
       fxt[i] = fxl;
       { const amb = E.temp ?? 22, P = Math.abs(fxl * (this.w[i] * rad[i] - vl)) + Math.abs(fyl * vt) + 0.012 * fz[i] * Math.abs(vl); this.tT[i] += dt * (P * 1.15e-4 * (E.snow || E.aqua ? 0.4 : 1) - (this.tT[i] - amb) * (0.010 + 0.0011 * v)); }   // sliding friction heats the tread, air cools it

@@ -180,6 +180,7 @@ export class CarVisual {
       if (this.fogLight) this.fogLight.position.set(isW ? 2.36 : this.meta.box[1] - 0.05, FOG_H, 0); if (this.fogLight) { this.fogLight.map = wFog.tex; this.fogLight.target.position.set(14, FOG_H, 0); this.root.add(this.fogLight, this.fogLight.target); }
     }
     if (det) this.ws = new Windscreen(this, isW ? null : { glass: this.glassFront, arms: this.det.arms });
+    if (isW) this.hangDoorSkins();
     this.dirt = new Dirt(this);
     slimCar(this);
     this.revLight = new THREE.PointLight(0xffffff, 0, 7, 2); this.revLight.position.set(this.meta ? this.meta.box[0] - 0.15 : this.kind === 'gt3' ? -2.45 : -2.6, 0.75, 0); this.root.add(this.revLight);
@@ -282,6 +283,8 @@ export class CarVisual {
       } else if (/^GLASSW_/.test(mn)) mat = windowGlass;
       else if (/^LENS_/.test(mn)) { mt0.envMapIntensity = 2.0; if (mt0.transparent) mt0.depthWrite = false; this.glassMats.push(mt0); }
       else if (mt0) { mt0.envMapIntensity = 0.9; if (mt0.metalness > 0.7 && !this.metalMats.includes(mt0)) this.metalMats.push(mt0); }
+      // solid parts whose texture keeps a gloss mask in the alpha channel came in marked as see-through: drawn in random order, half the cabin (steering wheel, seats, panels) vanished behind other parts
+      if (!mat && mt0 && mt0.transparent) { const n = mt0.name; if (/^TMI_(Cabin|Engine_Plastic|Dashboard)|^Seat1Mtl$/.test(n)) { mt0.transparent = false; mt0.opacity = 1; mt0.alphaTest = 0; mt0.depthWrite = true; } else if (/^TMI_Logo|^(Salon0131|Bootok0051|Bootok0161|Bootok0141|Bumperr01|Wheel0041)Mtl$/.test(n)) { mt0.transparent = false; mt0.opacity = 1; mt0.alphaTest = 0.5; mt0.depthWrite = true; } mt0.needsUpdate = true; }
       if (mat) o.material = mat;
       if (o.material.transparent) { o.castShadow = false; o.renderOrder = 3; }
     });
@@ -537,6 +540,14 @@ export class CarVisual {
     add(new THREE.BoxGeometry(0.07, 0.045, 0.5), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.6 }), { x: -1.77, y: 1.062, z: 0 });
   }
   // facelift W210 mirrors carry the indicator lens on the outer front edge of the housing, at the painted tip (Paint6 right / Paint9 left)
+  // the model keeps the painted door skins, handles, mouldings and mirrors in the body: they are hung on the doors so that the whole door swings
+  hangDoorSkins() {
+    const P = this.parts, map = { 'Paint4_': 'RR', 'Paint5_': 'RF', 'Paint6_': 'RF', 'Paint7_': 'LR', 'Paint8_': 'LF', 'Paint9_': 'LF', '1_Meshesdoorrfok': 'RF', '3_Meshesdoorrfok': 'LF', '4_Meshesdoorrfok': 'RR', '6_Meshesdoorrfok': 'LR' }, inv = new THREE.Matrix4(), c = new THREE.Vector3(), B = new THREE.Box3(), list = [];
+    this.root.updateMatrixWorld(true); inv.copy(this.root.matrixWorld).invert();
+    P.Body.traverse(o => { if (!o.isMesh || !o.visible || /^Door_/.test(o.parent?.name || '')) return; const k = Object.keys(map).find(q => o.name.startsWith(q)); if (k) { list.push([o, map[k]]); return; }
+      if (!o.geometry.attributes.position) return; o.geometry.computeBoundingBox(); B.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld).applyMatrix4(inv); B.getCenter(c); if (B.min.x > 0.45 && B.max.x < 0.95 && B.min.y > 0.82 && B.max.y < 1.12 && Math.abs(c.z) > 0.8 && B.max.z - B.min.z < 0.3) list.push([o, c.z < 0 ? 'LF' : 'RF']); });   // glass, lamp and housing of each mirror
+    for (const [o, k] of list) P['Door_' + k].attach(o); this.doorSkins = list.map(([o, k]) => k + ':' + o.name);
+  }
   buildMirrorRepeaters(lampMat) {
     this.indHits = 0;
     for (const [side, re] of [['L', /^Paint9/], ['R', /^Paint6/]]) {
@@ -703,11 +714,13 @@ export class CarVisual {
     }
     const P = this.parts;
     // kerb hits: the body rides up on its springs, the wheel itself hops
-    if (dt > 0) { const S = this.sus = this.sus || { h: 0, v: 0, hop: [0, 0, 0, 0] }; const w2 = (2 * Math.PI * 1.7) ** 2; for (let k = 0; k < 4; k++) { const h = dt / 4; S.v += (-w2 * S.h - 7.0 * S.v) * h; S.h += S.v * h; } S.h = Math.max(-0.05, Math.min(0.12, S.h)); for (let i = 0; i < 4; i++) S.hop[i] *= Math.exp(-dt * 11); if (P.Body) { if (P.Body.userData.y0 === undefined) P.Body.userData.y0 = P.Body.position.y; P.Body.position.y = P.Body.userData.y0 + S.h; } ['FL', 'FR', 'RL', 'RR'].forEach((k, i) => { const w = P[`Wheel_${k}_steer`] || P[`Wheel_${k}_spin`]; if (!w) return; if (w.userData.y0 === undefined) w.userData.y0 = w.position.y; w.position.y = w.userData.y0 + S.hop[i] - (car.flat[i] ? 0.035 : 0); }); }
-    if (P.Body) P.Body.rotation.set(this.roll, 0, -this.pitch);
+    if (dt > 0) { const S = this.sus = this.sus || { h: 0, v: 0, hop: [0, 0, 0, 0] }; const w2 = (2 * Math.PI * 1.7) ** 2; for (let k = 0; k < 4; k++) { const h = dt / 4; S.v += (-w2 * S.h - 7.0 * S.v) * h; S.h += S.v * h; } S.h = Math.max(-0.05, Math.min(0.12, S.h)); for (let i = 0; i < 4; i++) S.hop[i] *= Math.exp(-dt * 11); if (P.Body) { if (P.Body.userData.y0 === undefined) P.Body.userData.y0 = P.Body.position.y; P.Body.position.y = P.Body.userData.y0 + S.h; } ['FL', 'FR', 'RL', 'RR'].forEach((k, i) => { const w = P[`Wheel_${k}_steer`] || P[`Wheel_${k}_spin`]; if (!w) return; if (w.userData.y0 === undefined) w.userData.y0 = w.position.y; w.position.y = w.userData.y0 + S.hop[i] - (car.flat[i] ? 0.035 : 0) + (car.strut?.[i] >= 1 ? 0.045 : 0); }); }
+    // torn strut: the wheel leans into the arch, the body sinks over it; loose joints give a slight wobble
+    { const Q = car.strut || [0, 0, 0, 0], K = this.strK = this.strK || [0, 0, 0, 0], sh = Math.min(1, car.speed / 8); let rx = 0, rz = 0; ['FL', 'FR', 'RL', 'RR'].forEach((k, i) => { const on = Q[i] >= 1 ? 1 : 0; K[i] += (on - K[i]) * Math.min(1, dt * 9 || 1); const sd = i % 2 ? 1 : -1, w = P[`Wheel_${k}_steer`]; if (!w) return; const wob = on ? 0.03 * Math.sin(simT * 31 + i) * sh : Q[i] * 0.012 * Math.sin(simT * 24 + i) * sh; w.rotation.order = 'YXZ'; w.rotation.x = -sd * (0.23 * K[i] + wob); if (w.userData.z0 === undefined) { w.userData.z0 = w.position.z; w.userData.x0 = w.position.x; } w.position.z = w.userData.z0 - sd * 0.02 * K[i]; w.position.x = w.userData.x0 - (i < 2 ? 0.035 : -0.01) * K[i]; this.strToe = this.strToe || [0, 0, 0, 0]; this.strToe[i] = -sd * 0.10 * K[i]; rx += sd * 0.034 * K[i]; rz += (i < 2 ? -1 : 1) * 0.017 * K[i]; }); this.strR = [rx, rz]; }
+    if (P.Body) P.Body.rotation.set(this.roll + (this.strR?.[0] || 0), 0, -this.pitch + (this.strR?.[1] || 0));
     ['FL', 'FR', 'RL', 'RR'].forEach((k, i) => {
       const st = P[`Wheel_${k}_steer`], spn = P[`Wheel_${k}_spin`];
-      if (st) st.rotation.y = i < 2 ? car.steer : 0;
+      if (st) st.rotation.y = (i < 2 ? car.steer : 0) + (this.strToe?.[i] || 0);
       if (spn) spn.rotation.z = -(car.wang[i] % (Math.PI * 2));
     });
     if (P.Steer && this.steerQ0) { this._sq = this._sq || new THREE.Quaternion(); this._sq.setFromAxisAngle(this.steerAxisP, car.steer * SP.steerRatio); P.Steer.quaternion.copy(this._sq).multiply(this.steerQ0); }   // turn about the column (the pivot's own local y), not an Euler component
@@ -721,7 +734,7 @@ export class CarVisual {
     }
     if (this.drawScreens && (this.scrT += dt) > 0.066) { this.drawScreens(this, car, { lights, high, fog, hand: car.hand, thr: car.thr, temp: car.env && car.env.temp, engine: car.misfire > 0 || (this.dmg && this.dmg.state.front > 0.6) }, this.scrT); this.scrT = 0; if (this.ambient) this.ambient.color.setHex(this.ambientHex || 0x2f86ff).multiplyScalar(night ? 1 : 0.35); }
     if (this.domeLamp) this.domeLamp.intensity = this.hoodA > 0.05 ? (night ? 0.9 : 0.15) : this.doorA > 0.05 ? 0.9 : night ? 0.10 : 0;
-    this.dirt.update(car, dt, this.root);
+    this.dirt.night = night; this.dirt.update(car, dt, this.root);
     if (dt > 0 && car.misfire > 0) { const j = car.misfire * 0.0035 * Math.max(0.25, 1 - car.speed / 12); this.roll += (Math.random() - 0.5) * j; this.pitch += (Math.random() - 0.5) * j * 0.5; }   // the body shivers on an uneven idle
     if (dt > 0) this.updateDebris(dt);
     if (this.bumpers && !this.bumpers.F.on) fog = false;   // the fog lamps left with the bumper
