@@ -1123,7 +1123,8 @@ function resize() { const w = innerWidth, h = innerHeight; gfx.resize(w, h); cam
 addEventListener('resize', resize); resize();
 $('helpbtn').addEventListener('click', () => { $('help').hidden = !$('help').hidden; $('more').classList.remove('open'); });
 $('help').addEventListener('click', () => { $('help').hidden = true; });
-$('b-more').addEventListener('click', () => { const o = $('more').classList.toggle('open'); $('b-more').setAttribute('aria-expanded', o); });
+addEventListener('pointerdown', e => { if ($('more').classList.contains('open') && !e.target.closest('#more,#b-more')) { $('more').classList.remove('open'); $('b-more').setAttribute('aria-expanded', false); } });   // a touch anywhere else closes the list
+$('b-more').addEventListener('click', () => { $('more').scrollTop = 0; const o = $('more').classList.toggle('open'); $('b-more').setAttribute('aria-expanded', o); });
 requestAnimationFrame(frame);
 
 // ---------- test hooks (automated browser tests) ----------

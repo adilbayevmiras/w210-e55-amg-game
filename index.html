@@ -153,10 +153,12 @@ body.lm #offroad{display:none!important}
 @media (max-width:1000px),(max-height:500px){
   .top{flex-wrap:nowrap;gap:5px}
   #b-more{display:inline-block}
-  .more{display:none;position:fixed;top:calc(max(10px,env(safe-area-inset-top)) + 52px);right:10px;flex-direction:column;gap:6px;background:rgba(10,12,18,.9);border:1px solid var(--line);border-radius:14px;padding:8px;pointer-events:auto;z-index:3}
-  .more.open{display:flex}
-  .more .sw{width:150px;text-align:left}
+  .more{display:none;position:fixed;top:calc(max(10px,env(safe-area-inset-top)) + 52px);right:10px;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:min(330px,calc(100vw - 20px));box-sizing:border-box;max-height:calc(100dvh - max(10px,env(safe-area-inset-top)) - 62px - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;background:rgba(10,12,18,.94);border:1px solid var(--line);border-radius:16px;padding:10px;pointer-events:auto;z-index:20}
+  .more.open{display:grid}
+  .top:has(.more.open){z-index:4}
   .sw{min-width:40px;height:40px;padding:0 8px;font-size:11px}
+  .more .sw{width:100%;height:46px;font-size:13px;padding:0 12px;text-align:left;touch-action:pan-y}
+  .more [data-cmd=repair],.more [data-cmd=respawn],.more [data-cmd=wash],.more [data-cmd=menu]{order:-1;background:rgba(255,255,255,.12)}
   .brand{display:none}
   #spd{font-size:44px}#gear{font-size:24px}.cluster{min-width:0;padding:8px 14px 10px}
   .lamp{font-size:9px;padding:2px 5px}.lamps{gap:4px}
@@ -165,6 +167,7 @@ body.lm #offroad{display:none!important}
   .pad.l{gap:10px}
 }
 @media (max-height:460px){
+  .more{grid-template-columns:repeat(3,minmax(0,1fr));width:min(460px,calc(100vw - 20px))}
   .card{padding:16px}.card h1{font-size:24px}.card .facts{margin:8px 0}
   .pad button{width:62px;height:62px}.pad .gas{height:120px}.pad .brk{height:62px}.pad .hb{height:46px}
   #spd{font-size:40px}.cluster{padding:6px 12px 8px}
