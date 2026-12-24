@@ -1,0 +1,26 @@
+{
+ "name": "Qala Drive — гонки по Астане",
+ "short_name": "Qala Drive",
+ "description": "Qala Drive — бесплатная браузерная игра про машины: катайся по настоящей Астане на E55 AMG W210, Camry, Huracán, Land Cruiser 300 и других. Без скачивания, на телефоне и компьютере.",
+ "lang": "ru",
+ "start_url": "./",
+ "scope": "./",
+ "display": "fullscreen",
+ "background_color": "#0b0e15",
+ "theme_color": "#0b0e15",
+ "categories": [
+  "games"
+ ],
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ]
+}

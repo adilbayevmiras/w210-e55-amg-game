@@ -3,8 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>W210 E55 AMG — дорога</title>
-<link rel="icon" href="data:,">
+<title>Qala Drive — гонки по Астане онлайн, игра в браузере</title>
+<meta name="description" content="Qala Drive — бесплатная браузерная игра про машины: катайся по настоящей Астане на E55 AMG W210, Camry, Huracán, Land Cruiser 300 и других. Без скачивания, на телефоне и компьютере.">
+<link rel="canonical" href="https://adilbayevmiras.github.io/w210-e55-amg-game/">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Qala Drive"><meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="Qala Drive — гонки по настоящей Астане"><meta property="og:description" content="Восемь машин, своя физика, капоты, дождь и снег. Играется прямо в браузере, бесплатно.">
+<meta property="og:url" content="https://adilbayevmiras.github.io/w210-e55-amg-game/"><meta property="og:image" content="https://adilbayevmiras.github.io/w210-e55-amg-game/og.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Mercedes W210 у арки Мәңгілік Ел в игре Qala Drive">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0b0e15"><meta name="apple-mobile-web-app-title" content="Qala Drive">
+<link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="icon" href="icon-192.png" type="image/png" sizes="192x192"><link rel="apple-touch-icon" href="icon-180.png"><link rel="manifest" href="manifest.webmanifest">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "VideoGame", "name": "Qala Drive", "alternateName": ["QalaDrive", "Кала Драйв", "Қала Драйв"], "url": "https://adilbayevmiras.github.io/w210-e55-amg-game/", "image": "https://adilbayevmiras.github.io/w210-e55-amg-game/og.jpg", "description": "Qala Drive — бесплатная браузерная игра про машины: катайся по настоящей Астане на E55 AMG W210, Camry, Huracán, Land Cruiser 300 и других. Без скачивания, на телефоне и компьютере.", "inLanguage": "ru", "genre": ["Гонки", "Симулятор вождения"], "gamePlatform": "Web browser", "applicationCategory": "Game", "operatingSystem": "Any", "playMode": "SinglePlayer", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "KZT"}, "author": {"@type": "Person", "name": "Адильбаев Мирас", "url": "https://github.com/adilbayevmiras"}}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800;900&display=swap" rel="stylesheet">
 <style>
@@ -58,6 +66,9 @@ body.hud-off .hud{display:none}
 #intro,#help{position:fixed;inset:0;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 40%,rgba(10,14,24,.55),rgba(0,0,0,.88));z-index:5;padding:20px}
 .card{max-width:520px;width:100%;background:rgba(10,12,18,.86);border:1px solid var(--line);border-radius:24px;padding:26px 24px}
 .card h1{margin:0 0 4px;font-size:clamp(26px,6vw,38px);line-height:1.05;font-weight:900}
+.card .logo{display:flex;align-items:center;gap:12px;margin:0;letter-spacing:-.8px}.logo svg{width:1.25em;height:1.25em;flex:none}.logo i,.brand i{font-style:normal;color:#ff3d46}
+.card p.tag{margin:6px 0 16px}.card h2{margin:0 0 4px;font-size:19px;line-height:1.2;font-weight:800}
+.about p{font-size:13px;line-height:1.5}
 .card p{margin:6px 0;color:#d0d6df}
 .touchhint{display:none}@media (pointer:coarse){.touchhint{display:block}}
 .card .facts{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
@@ -169,7 +180,7 @@ body.washing #washui{display:block}body.washing .hud,body.washing .top,body.wash
 </head>
 <body>
 <canvas id="c"></canvas>
-<div class="brand">E55 AMG · W210<small id="odo">0,0 км</small></div>
+<div class="brand">QALA <i>DRIVE</i><small id="odo">0,0 км</small></div>
 
 <div class="top">
   <button class="sw" id="b-indL" data-cmd="indL" aria-label="Левый поворотник">◀</button>
@@ -233,7 +244,9 @@ body.washing #washui{display:block}body.washing .hud,body.washing .top,body.wash
 
 <div id="intro">
   <div class="card">
-    <h1 id="ctitle">Mercedes-Benz E55 AMG W210</h1>
+    <h1 class="logo"><svg viewBox="80 80 360 376" aria-hidden="true"><g fill="none"><circle cx="248" cy="244" r="132" stroke="#fff" stroke-width="58"/><path d="M262 262 408 424" stroke="#0a0c12" stroke-width="104"/><path d="M262 262 402 418" stroke="#e3262f" stroke-width="64"/><path d="M278 280 304 309M326 333 352 362" stroke="#fff" stroke-width="9"/></g></svg><span>QALA <i>DRIVE</i></span></h1>
+    <p class="tag">Гонки по настоящей Астане прямо в браузере</p>
+    <h2 id="ctitle">Mercedes-Benz E55 AMG W210</h2>
     <p id="cdesc">M113 V8 · 354 л.с. · 1710 кг. Физика сверена с замерами Car and Driver и Road &amp; Track.</p>
     
     <p class="touchhint">На телефоне: кнопки ◀ ▶ — руль, ГАЗ, ТОРМОЗ (стоя — задний ход), РУЧНИК; переключатели вверху и в меню ⋯.</p>
@@ -268,6 +281,13 @@ body.washing #washui{display:block}body.washing .hud,body.washing .top,body.wash
     </div></details>
     <button id="start" disabled>Загрузка…</button>
     <div class="hint" id="visits"></div>
+    <details class="kbd about"><summary>Об игре Qala Drive</summary>
+      <p><b>Qala Drive</b> — бесплатная онлайн-игра про машины в Астане. «Қала» по-казахски значит «город». Скачивать ничего не надо: игра открывается в браузере на телефоне и компьютере.</p>
+      <p>Карта построена по данным OpenStreetMap: Мәңгілік Ел с аркой, Байтерек, Хан Шатыр, EXPO, Ботанический сад, Mega Silk Way, Ұлы Дала.</p>
+      <p>Восемь машин: Mercedes-Benz E55 AMG W210 (лупатый), Mercedes-AMG GT3, Mercedes-Maybach S 580, BMW X7 M60i, Toyota Camry, Toyota Land Cruiser 300, Lamborghini Huracán, Hyundai Tucson. У каждой своя физика, звук, салон и мотор под капотом.</p>
+      <p>Есть дрифт, гонка с ботом, трафик, дождь и снег, времена года, самомойка и гараж с настройками.</p>
+      <p>Автор — Мирас Адильбаев. Игра не связана с автопроизводителями, названия марок принадлежат их владельцам.</p>
+    </details>
     <div id="loading">Загрузка модели…</div>
     <div class="credit" id="ccredit">3D-модель: «1998 Mercedes-Benz E55 AMG W210», Romanov_13 (Sketchfab), CC BY 4.0 · Карта Астаны: © участники OpenStreetMap, ODbL</div>
   </div>
