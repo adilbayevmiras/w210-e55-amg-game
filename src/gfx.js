@@ -10,7 +10,7 @@ import { Upscaler, UPSCALE } from './upscale.js';
 
 export const QUALITY = {
   ultra: { label: 'Ультра', pr: 2.0, mp: 6, shadow: 4096, shadowBox: 70, bloom: 0.5, grade: true },
-  high: { label: 'Высокая', pr: 1.5, mp: 4.5, shadow: 2048, shadowBox: 45, bloom: 0.5, grade: true },
+  high: { label: 'Высокая', pr: 1.5, mp: 4.5, shadow: 1536, shadowBox: 36, bloom: 0.5, grade: true },
   medium: { label: 'Средняя', pr: 2.0, mp: 3.5, shadow: 1024, shadowBox: 28, bloom: 0, grade: false },
   low: { label: 'Телефон', pr: 2.0, mp: 2.5, shadow: 0, shadowBox: 20, bloom: 0, grade: false, low: true },   // phones: no shadows or post-processing, short draw distance, light LOD
 };
@@ -116,7 +116,7 @@ export class Graphics {
   }
   k() { return (UPSCALE[this.up] || UPSCALE.off)[1]; }
   inner() { return this.ratio() * this.k() * (this.scale || 1); }   // what the 3D scene is drawn at
-  outer() { if (this.direct || this.k() === 1) return this.inner(); return Math.max(this.inner(), Math.min(window.devicePixelRatio || 1, 2, Math.sqrt((this.q === 'ultra' ? 8e6 : 3.8e6) / Math.max(1, innerWidth * innerHeight)))); }
+  outer() { if (this.direct || this.k() === 1) return this.inner(); return Math.max(this.inner(), Math.min(window.devicePixelRatio || 1, 2, Math.sqrt((this.q === 'ultra' ? 6e6 : 2.2e6) / Math.max(1, innerWidth * innerHeight)))); }
   setQuality(q) {
     this.q = q; const Q = QUALITY[q] || QUALITY.high; this.Q = Q;
     this.scale = this.scale || 1; this.scaler = this.scaler || new Upscaler(); this.renderer.setPixelRatio(this.outer());
@@ -170,7 +170,7 @@ export class Graphics {
         if (this.rt.width !== this.iw || this.rt.height !== this.ih) this.rt.setSize(this.iw, this.ih);
         r.setRenderTarget(this.rt); r.render(this.scene, this.camera); tex = this.rt.texture;
       }
-      this.scaler.draw(r, tex, tex.image.width, tex.image.height, r.domElement.width, r.domElement.height, !this.composer);
+      this.scaler.draw(r, tex, tex.image.width, tex.image.height, r.domElement.width, r.domElement.height, this.q !== 'ultra');   // the full two-pass version took 40 % of the frame on a laptop: only for 'ultra'
     }
     // safety net: if the post-processing chain outputs a black screen on this GPU, fall back to direct rendering
     if (!this.direct && this.checkN < 200 && (++this.checkN % 25 === 0)) {

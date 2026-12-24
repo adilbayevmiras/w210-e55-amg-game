@@ -35,7 +35,9 @@ function showError(m) { const el = $('err'); if (el) { el.textContent = 'Оши�
 const store = { get(k, d) { try { const v = localStorage.getItem('w210_' + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('w210_' + k, JSON.stringify(v)); } catch {} } };
 
 // ---------- renderer / scene ----------
-const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: false, powerPreference: 'high-performance' });
+// an opaque canvas: the browser does not have to blend it with the page behind it on every refresh
+const glCtx = $('c').getContext('webgl2', { alpha: false, antialias: false, depth: true, stencil: false, premultipliedAlpha: true, powerPreference: 'default' });
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), context: glCtx || undefined, antialias: false });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
 renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;   // shadows are drawn once per frame, not again for every mirror and reflection view
@@ -871,9 +873,13 @@ let adminTick = null; let last = performance.now(), fpsAcc = 0, fpsN = 0, fps = 
 // Frame pacing: a 120 or 144 Hz screen would otherwise make the graphics chip do two or three times the work (heat, fan, a choppy stream).
 // Every n-th screen refresh is used, so motion stays even. Menu and pause need only a few frames a second.
 function setCap(c) { PACE.cap = c; gfx.eco = c === 30; store.set('fps', c); GAME.dyn = null; gfx.scale = 1; resize(); }
+let touchT = 0; for (const e of ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchmove']) addEventListener(e, () => { touchT = performance.now(); }, { passive: true, capture: true });
+const restT = now => { const P = GAME.player; if (!P || P.car.speed > 0.3 || P.ctl.thr > 0.02 || forced.on || GAME.phase === 'count' || washM.on) touchT = now; return (now - touchT) / 1000; };
 function skipFrame(now) {
   if (PACE.prev) { PACE.s.push(now - PACE.prev); if (PACE.s.length >= 30) { PACE.s.sort((a, b) => a - b); PACE.hz = Math.max(30, Math.min(360, 1000 / Math.max(2, PACE.s[6]))); PACE.s = []; } } PACE.prev = now;
   if (loaded && GAME.track && (GAME.paused || !GAME.started) && !net.active) return now - last < 62;
+  // the car stands and nobody touches anything: twenty frames a second are enough
+  if (loaded && GAME.track && !net.active && !GAME.traffic?.near && restT(now) > 4) return now - last < 46;
   const n = Math.max(1, Math.floor((PACE.hz + 4) / PACE.cap)); PACE.k = (PACE.k + 1) % n; return PACE.k !== 0;
 }
 function frame(now) {
@@ -933,7 +939,7 @@ function frame(now) {
   renderer.info.reset(); renderer.shadowMap.needsUpdate = true; gfx.timed(() => gfx.render());
   // adaptive resolution: keep phones near 60 fps (or at least smooth) without the user touching settings
   // first the resolution within the sharp range, then the drawing distance of small things; both come back when there is headroom
-  { const D = GAME.dyn = GAME.dyn || { t: 0, n: 0, acc: 0, lod: 1, good: 0, warm: 0, slow: 0 }; const fdt = Math.min(0.25, raw || 0.016); D.warm += fdt; if (D.warm > 3) { D.acc += fdt; D.n++; }
+  { const D = GAME.dyn = GAME.dyn || { t: 0, n: 0, acc: 0, lod: 1, good: 0, warm: 0, slow: 0 }; const fdt = Math.min(0.25, raw || 0.016); D.warm += fdt; if (restT(now) > 3.9) { D.acc = D.n = 0; D.warm = 2; } if (D.warm > 3) { D.acc += fdt; D.n++; }
     if (D.acc > 1.6 && !GAME.manual && GAME.started && !GAME.paused) { const T = Math.max(PACE.cap, PACE.hz / Math.max(1, Math.floor((PACE.hz + 4) / PACE.cap))) / 60; const fps = D.n / D.acc; D.acc = 0; D.n = 0; GAME.fps = Math.round(fps);
       const room = 1000 / (60 * T), hot = gfx.gpu > room * 0.6, cool = !gfx.gpu || gfx.gpu < room * 0.38;   // the chip should rest about half of the time: that is what keeps the laptop and the phone cool
       if (fps < 48 * T || hot) { D.good = 0; if (!gfx.atFloor) gfx.setScale((gfx.scale || 1) - (fps < 32 * T ? 0.14 : 0.07)); else if ((fps < 44 * T || gfx.gpu > room * 0.75) && D.lod > 0.45) { D.lod -= 0.15; applyLod(); } else if (fps < 42 * T && PACE.cap === 60 && ++D.slow >= 3) { PACE.cap = 30; D.slow = 0; toast('Включил ровные 30 кадров: устройству тяжело'); } }
