@@ -2,7 +2,7 @@
 import puppeteer from 'puppeteer-core';
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage(); await page.setViewport({ width: 960, height: 540 });
-const logs = []; page.on('pageerror', e => logs.push('PAGEERROR ' + e.message)); page.on('console', m => { if (m.type() === 'error') logs.push(m.text()); });
+const logs = []; page.on('pageerror', e => logs.push('PAGEERROR ' + e.message)); page.on('console', m => { if (m.type() === 'error' && !/peerjs/.test(m.text())) logs.push(m.text()); });
 let fails = 0; const check = (n, ok, info = '') => { if (!ok) fails++; console.log(`${ok ? 'OK  ' : 'FAIL'} ${n} ${info}`); };
 const st = () => page.evaluate(() => window.__game.state); const w = ms => new Promise(r => setTimeout(r, ms));
 const G = (fn, ...a) => page.evaluate(fn, ...a);

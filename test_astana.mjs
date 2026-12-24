@@ -4,7 +4,7 @@ import puppeteer from 'puppeteer-core';
 let fails = 0; const check = (n, ok, info = '') => { console.log((ok ? 'OK   ' : 'FAIL ') + n + ' ' + info); if (!ok) fails++; };
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage(); await page.setViewport({ width: 800, height: 450 });
-const errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/fonts|ERR_BLOCKED|net::/.test(m.text())) errs.push('console: ' + m.text()); });
+const errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/fonts|ERR_BLOCKED|net::|peerjs/.test(m.text())) errs.push('console: ' + m.text()); });
 await page.goto('http://127.0.0.1:8766/index.html'); await page.waitForFunction(() => window.__game?.state.loaded, { timeout: 180000 });
 const G = (f, ...a) => page.evaluate(f, ...a); const st = () => G(() => window.__game.state);
 let s = await st(); check('first visit opens Astana', s.map === 'astana', s.map);

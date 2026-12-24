@@ -2,6 +2,7 @@
 // in view are drawn, with one call per material. Also: the sun's shadow of still things is kept and copied, not drawn again every frame.
 import * as THREE from 'three';
 import { SHELLS } from './slim.js';
+import { LOD, clusterIndex } from './lod.js';
 const M4 = new THREE.Matrix4(), N3 = new THREE.Matrix3(), V = new THREE.Vector3(), F = new THREE.Frustum(), E = new THREE.Vector3();
 let cur = null, md = null, gl0 = null;
 export function installMultiDraw(renderer) {
@@ -10,11 +11,13 @@ export function installMultiDraw(renderer) {
     if (md && b.n > 1) md.multiDrawElementsWEBGL(mode, b.counts, 0, type, b.starts, 0, b.n); else for (let i = 0; i < b.n; i++) de(mode, b.counts[i], type, b.starts[i]); };
 }
 class Tile { constructor(s, c, x, y, z, r, flat) { this.s = s; this.c = c; this.x = x; this.y = y; this.z = z; this.r = r; this.flat = flat; this.visible = true; } }
-function pick(b, cam) {
+function pick(b, cam, h) {
+  const K = h ? 0.5 * h * cam.projectionMatrix.elements[5] : 1, px = LOD.px;
   F.setFromProjectionMatrix(M4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); E.setFromMatrixPosition(cam.matrixWorld); const P = F.planes, persp = cam.isPerspectiveCamera; let n = 0, end = -1;
   for (const t of b.tiles) {
     if (!t.visible) continue; let out = false; for (let i = 0; i < 6; i++) { const p = P[i], q = p.normal; if (q.x * t.x + q.y * t.y + q.z * t.z + p.constant < -t.r) { out = true; break; } } if (out) continue;
-    if (persp) { const d = Math.hypot(t.x - E.x, t.y - E.y, t.z - E.z) - t.r; if (d > t.r * 420 || (t.flat && d > 3200)) continue; }   // under two pixels, or a thin strip of ground far away
+    if (persp) { const d = Math.hypot(t.x - E.x, t.y - E.y, t.z - E.z) - t.r; if (d > t.r * Math.min(LOD.cut, K * 1.1) || (t.flat && d > 3200) || d > LOD.far) continue;
+      if (t.lod && d > 0) { let q = null; for (const L of t.lod) if (L.cell * K < d * px) q = L; if (q) { b.starts[n] = q.s * b.bytes; b.counts[n] = q.c; n++; end = -1; continue; } } }   // under two pixels, or a thin strip of ground far away
     if (t.s === end) b.counts[n - 1] += t.c; else { b.starts[n] = t.s * b.bytes; b.counts[n] = t.c; n++; } end = t.s + t.c;
   }
   b.n = n;
@@ -27,7 +30,7 @@ export function batchCity(group, keep = []) {
   });
   let before = 0, after = 0;
   for (const L of sets.values()) {
-    if (L.length < 2) continue; before += L.length; after++; const f = L[0]; let nv = 0, ni = 0; for (const o of L) { nv += o.geometry.attributes.position.count; ni += o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count; }
+    if (L.length < 2 && !(L[0].geometry.index ? L[0].geometry.index.count > 5400 : L[0].geometry.attributes.position.count > 5400)) continue; before += L.length; after++; const f = L[0]; let nv = 0, ni = 0; for (const o of L) { nv += o.geometry.attributes.position.count; ni += o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count; }
     const G = new THREE.BufferGeometry(), A = {}; for (const [k, a] of Object.entries(f.geometry.attributes)) A[k] = new THREE.BufferAttribute(new a.array.constructor(nv * a.itemSize), a.itemSize, a.normalized);
     const I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni), tiles = []; let v0 = 0, i0 = 0;
     // neighbours next to each other in the buffer, so what is in view falls into few pieces
@@ -39,11 +42,13 @@ export function batchCity(group, keep = []) {
       const J = g.index, c = J ? J.count : n; for (let i = 0; i < c; i++) I[i0 + i] = (J ? J.getX(i) : i) + v0; if (flip) for (let i = i0; i < i0 + c; i += 3) { const q = I[i + 1]; I[i + 1] = I[i + 2]; I[i + 2] = q; }
       const S = g.boundingSphere, t = new Tile(i0, c, o._c.x, o._c.y, o._c.z, S.radius * W.getMaxScaleOnAxis(), hi - lo < 0.8); tiles.push(t); map.set(o, t); v0 += n; i0 += c;
     }
-    for (const [k, a] of Object.entries(A)) G.setAttribute(k, a); G.setIndex(new THREE.BufferAttribute(I, 1)); G.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
+    for (const [k, a] of Object.entries(A)) G.setAttribute(k, a); { // far away the big detailed things are drawn from a shorter list of triangles
+      const more = []; let add = 0; if (!G.attributes.color && !Object.keys(A).some(k => !/^(position|normal|uv)$/.test(k))) for (const t of tiles) if (t.c > 5400) { let last = t.c; for (const f of [90, 34]) { const cell = Math.max(0.12, t.r / f), J = clusterIndex(A.position, A.normal, I, t.s, t.c, cell); if (J.length < last * 0.65) { (t.lod = t.lod || []).push({ s: ni + add, c: J.length, cell }); more.push(J); add += J.length; last = J.length; } } }
+      if (add) { const Q = new I.constructor(ni + add); Q.set(I); let o = ni; for (const J of more) { Q.set(J, o); o += J.length; } G.setIndex(new THREE.BufferAttribute(Q, 1)); } else G.setIndex(new THREE.BufferAttribute(I, 1)); } G.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
     const b = { tiles, n: 0, bytes: I.BYTES_PER_ELEMENT, starts: new Int32Array(tiles.length), counts: new Int32Array(tiles.length) }, m = new THREE.Mesh(G, f.material);
     m.name = f.name || 'batch'; m.castShadow = f.castShadow; m.receiveShadow = f.receiveShadow; m.renderOrder = f.renderOrder; m.frustumCulled = false; m.userData.batch = b;
-    m.onBeforeRender = (r, s, cam) => { pick(b, cam); cur = b; }; m.onAfterRender = r => { cur = null; let t = 0; for (let i = 0; i < b.n; i++) t += b.counts[i]; r.info.render.triangles -= (I.length - t) / 3; }; m.onBeforeShadow = (r, o, cam, sc) => { pick(b, sc); cur = b; }; m.onAfterShadow = r => m.onAfterRender(r);
-    for (const a of Object.values(A)) a.onUpload(function () { this.array = EMPTY; }); G.index.onUpload(function () { /* kept: three reads its type */ });
+    m.onBeforeRender = (r, s, cam) => { { const T = r.getRenderTarget(); pick(b, cam, T ? T.height : LOD.h); } cur = b; }; m.onAfterRender = r => { cur = null; let t = 0; for (let i = 0; i < b.n; i++) t += b.counts[i]; r.info.render.triangles -= (G.index.count - t) / 3; }; m.onBeforeShadow = (r, o, cam, sc) => { pick(b, sc); cur = b; }; m.onAfterShadow = r => m.onAfterRender(r);
+    for (const a of Object.values(A)) a.onUpload(function () { this.array = EMPTY; }); G.index.onUpload(function () { this.array = new this.array.constructor(0); });
     for (const o of L) { o.removeFromParent(); o.geometry.dispose(); delete o._c; } group.add(m);
   }
   group.userData.batched = [before, after]; return map;

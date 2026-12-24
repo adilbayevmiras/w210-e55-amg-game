@@ -2,6 +2,7 @@ import { instShadow } from './batch.js';
 // Ordinary traffic in the city: cars keep to their lanes on the real street graph, follow each other, slow down in bends, stop at red lights,
 // choose where to turn at junctions and get knocked about when the player hits them. They live only within a few hundred metres of the player.
 import * as THREE from 'three';
+import { LOD, clusterIndex } from './lod.js';
 import trafficBin from './traffic.bin';
 const TAU = Math.PI * 2, wrap = a => { a = (a + Math.PI) % TAU; return a < 0 ? a + Math.PI : a - Math.PI; };
 const PAINT = [0xe9ebec, 0xe9ebec, 0xf4f4f2, 0x17191c, 0x17191c, 0x7c8287, 0xa9aeb2, 0x5b6066, 0x7a1218, 0x1c2f55, 0x3f5a78, 0x5d4632, 0x274234, 0xb7a98c];
@@ -16,7 +17,7 @@ function unpack(bin) {
     return { id: h.id, len: h.box[1] - h.box[0], w: h.box[2] * 2, body: geo(['paint', 'glass', 'black', 'grey', 'chrome', 'head', 'tail']), head: geo(['head'], 0.012), tail: geo(['tail'], -0.012) };
   });
 }
-const KINDS = unpack(trafficBin), MASS = [1650, 1630, 2450, 2560];
+const KINDS = unpack(trafficBin).map(K => { const g = K.body, J = clusterIndex(g.attributes.position, g.attributes.normal, g.index.array, 0, g.index.count, 0.085), h = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) h.setAttribute(k, a); h.setIndex(J); h.boundingSphere = g.boundingSphere; K.far = h; return K; }), MASS = [1650, 1630, 2450, 2560];
 function paintMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.3, envMapIntensity: 0.9 });
   m.onBeforeCompile = sh => {
@@ -30,9 +31,9 @@ export class Traffic {
     this.t = track; this.n = n; this.cars = []; this.scene = scene; this.group = new THREE.Group(); scene.add(this.group); this.time = 0; this.sig = new Map();
     for (const s of track.sigList || []) { const k = track.key(s.x, s.y, 50); (this.sig.get(k) || this.sig.set(k, []).get(k)).push(s); }
     const max = Math.max(4, n); this.paint = paintMaterial(); this.head = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: true }); this.tail = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    this.im = KINDS.map(K => { const mk = (g, m, sh) => { const q = new THREE.InstancedMesh(g, m, max); q.frustumCulled = false; q.castShadow = sh; q.receiveShadow = sh; q.count = 0; instShadow(q); if (sh) { let full = 0; q.onBeforeShadow = () => { full = q.count; q.count = q.userData.near ?? full; }; q.onAfterShadow = () => { q.count = full; }; } q.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(q); return q; }; return { b: mk(K.body, this.paint, true), h: mk(K.head, this.head, false), r: mk(K.tail, this.tail, false) }; });
+    this.im = KINDS.map(K => { const mk = (g, m, sh) => { const q = new THREE.InstancedMesh(g, m, max); q.frustumCulled = false; q.castShadow = sh; q.receiveShadow = sh; q.count = 0; instShadow(q); if (sh) { let full = 0; q.onBeforeShadow = () => { full = q.count; q.count = Math.min(full, q.userData.near ?? full); }; q.onAfterShadow = () => { q.count = full; }; } q.setColorAt(0, new THREE.Color(1, 1, 1)); this.group.add(q); return q; }; return { b: mk(K.body, this.paint, true), f: mk(K.far, this.paint, false), h: mk(K.head, this.head, false), r: mk(K.tail, this.tail, false) }; });
   }
-  dispose() { this.scene.remove(this.group); for (const I of this.im) for (const o of [I.b, I.h, I.r]) o.dispose(); }
+  dispose() { this.scene.remove(this.group); for (const I of this.im) for (const o of [I.b, I.f, I.h, I.r]) o.dispose(); }
   lights(t) { const c = t % 44; return [c < 18 ? 0 : c < 21 ? 1 : 2, c < 22 ? 2 : c < 40 ? 0 : c < 43 ? 1 : 2]; }   // the same clock as the lamps on the poles
   lanes(r) { return r.one ? Math.max(1, r.lanes) : Math.max(1, Math.floor(r.lanes / 2)); }
   off(r, lane) { return r.w / 2 - 2.0 - Math.min(lane, this.lanes(r) - 1) * 3.4; }     // metres to the right of the centre line
@@ -84,8 +85,8 @@ export class Traffic {
     const D = cam ? cam.getWorldDirection(this.cd = this.cd || new THREE.Vector3()) : null;
     const m = this.m = this.m || new THREE.Matrix4(), q = this.q = this.q || new THREE.Quaternion(), e = this.e = this.e || new THREE.Euler(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), C = new THREE.Color(), n = [0, 0, 0, 0], blink = (t % 0.8) < 0.42;
     // nearest first: only those next to the player are drawn into the shadow map
-    const near = this.im.map(() => 0), px = this.pl ? this.pl.x : 0, py = this.pl ? this.pl.y : 0, dd = c => (c.x - px) ** 2 + (c.y - py) ** 2; for (const c of [...this.cars].sort((a, b) => dd(a) - dd(b))) { if (D && (c.x - cam.position.x) * D.x + (-c.y - cam.position.z) * D.z < -14) continue; const I = this.im[c.k], i = n[c.k]++; if (dd(c) < 1900) near[c.k] = i + 1; e.set(0, c.yaw, c.pitch || 0, 'YXZ'); q.setFromEuler(e); m.compose(v.set(c.x, 0, -c.y), q, one); for (const o of [I.b, I.h, I.r]) o.setMatrixAt(i, m); I.b.setColorAt(i, C.setHex(c.color)); const hz = (c.hz || c.loose > 0) && blink, ind = c.ind && blink; I.h.setColorAt(i, hz ? C.setRGB(2.2, 0.9, 0.05) : night ? C.setRGB(5, 4.8, 4.2) : ind ? C.setRGB(1.5, 1.0, 0.4) : C.setRGB(0.75, 0.78, 0.8)); I.r.setColorAt(i, hz ? C.setRGB(2.2, 0.8, 0.02) : c.brake ? C.setRGB(3.4, 0.05, 0.03) : ind ? C.setRGB(1.8, 0.6, 0.03) : night ? C.setRGB(1.0, 0.02, 0.015) : C.setRGB(0.30, 0.012, 0.012)); }
-    this.im.forEach((I, k) => { I.b.userData.near = near[k]; for (const o of [I.b, I.h, I.r]) { o.count = n[k]; o.instanceMatrix.needsUpdate = true; if (o.instanceColor) o.instanceColor.needsUpdate = true; } });
+    const near = this.im.map(() => 0), nb = [0, 0, 0, 0], nf = [0, 0, 0, 0], px = this.pl ? this.pl.x : 0, py = this.pl ? this.pl.y : 0, dd = c => (c.x - px) ** 2 + (c.y - py) ** 2; for (const c of [...this.cars].sort((a, b) => dd(a) - dd(b))) { if (D && (c.x - cam.position.x) * D.x + (-c.y - cam.position.z) * D.z < -14) continue; const I = this.im[c.k], i = n[c.k]++, close = dd(c) < (LOD.px > 1 ? 380 : 1500); if (dd(c) < 1900) near[c.k] = i + 1; e.set(0, c.yaw, c.pitch || 0, 'YXZ'); q.setFromEuler(e); m.compose(v.set(c.x, 0, -c.y), q, one); for (const o of [I.h, I.r]) o.setMatrixAt(i, m); { const o = close ? I.b : I.f, j = close ? nb[c.k]++ : nf[c.k]++; o.setMatrixAt(j, m); o.setColorAt(j, C.setHex(c.color)); } const hz = (c.hz || c.loose > 0) && blink, ind = c.ind && blink; I.h.setColorAt(i, hz ? C.setRGB(2.2, 0.9, 0.05) : night ? C.setRGB(5, 4.8, 4.2) : ind ? C.setRGB(1.5, 1.0, 0.4) : C.setRGB(0.75, 0.78, 0.8)); I.r.setColorAt(i, hz ? C.setRGB(2.2, 0.8, 0.02) : c.brake ? C.setRGB(3.4, 0.05, 0.03) : ind ? C.setRGB(1.8, 0.6, 0.03) : night ? C.setRGB(1.0, 0.02, 0.015) : C.setRGB(0.30, 0.012, 0.012)); }
+    this.im.forEach((I, k) => { I.b.userData.near = near[k]; for (const o of [I.b, I.f, I.h, I.r]) { o.count = o === I.b ? nb[k] : o === I.f ? nf[k] : n[k]; o.visible = o.count > 0; o.instanceMatrix.needsUpdate = true; if (o.instanceColor) o.instanceColor.needsUpdate = true; } });
   }
   // contact with the player: three circles against three, momentum shared, the traffic car then slides freely
   hit(ent, crash, vel, setVel) {

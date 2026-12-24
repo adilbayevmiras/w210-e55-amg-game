@@ -3,7 +3,7 @@ import puppeteer from 'puppeteer-core';
 let fails = 0; const check = (n, ok, info = '') => { console.log((ok ? 'OK   ' : 'FAIL ') + n + ' ' + info); if (!ok) fails++; };
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new',
   args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
-const URL = 'http://127.0.0.1:8766/index.html?peerhost=127.0.0.1&peerport=9000';
+const URL = 'http://127.0.0.1:8767/index.html?peerhost=127.0.0.1&peerport=9000';
 const errs = [];
 async function player(name, car) {
   const ctx = await browser.createBrowserContext(); const page = await ctx.newPage(); await page.setViewport({ width: 900, height: 560 });

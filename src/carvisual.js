@@ -800,7 +800,7 @@ export class CarVisual {
       }
     }
   }
-  remove(scene) { scene.remove(this.root); if (this.bumpers) for (const b of Object.values(this.bumpers)) if (b.fly) scene.remove(b.g);
+  remove(scene) { scene.remove(this.root); for (const s of this.lite?.sw || []) { s.full.dispose(); s.lite.dispose(); } if (this.bumpers) for (const b of Object.values(this.bumpers)) if (b.fly) scene.remove(b.g);
     // give the memory of the video card back: every restart and every car change used to leave the old car in it
     for (const m of this.shells || []) SHELLS.delete(m); this.root.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const m of [].concat(o.material)) for (const k of ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'aoMap']) if (m[k]?.isCanvasTexture || m[k]?.isDataTexture) m[k].dispose(); });
   }

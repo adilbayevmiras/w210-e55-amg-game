@@ -1,6 +1,7 @@
 // Astana: drivable city map. Real landmark positions, the Esil river with embankments and bridges, avenues,
 // the Nurzhol boulevard, generated city blocks with a facade shader, trees, street lamps and static colliders.
 import * as THREE from 'three';
+import { clusterIndex } from '../lod.js';
 import { LM, AXIS, EXTRA, PARKS, PLAZAS, BOUNDS } from './geo.js';
 import { OSM } from './osm.js';
 import * as L from './landmarks.js';
@@ -145,7 +146,7 @@ export class AstanaTrack {
   // which tiles are near enough: worked out again after a few metres, not every frame
   cullFar(car) {
     const k = this.lodK || 1, q = this.lq; if (q && Math.hypot(car.x - q[0], car.y - q[1]) < 5 && q[2] === k && q[3] === this.viewDist) return; this.lq = [car.x, car.y, k, this.viewDist]; const x = car.x, y = car.y;
-    this.district?.cull(x, y); for (const [L, lo] of this.lods) if (L) { const f = Math.max(lo, k); for (const l of L) l.m.visible = Math.hypot(l.x - x, l.y - y) < l.r * f + 5; }
+    this.district?.cull(x, y); if (this.parked) { const R = 0.6 * (this.nearTrees || 150); for (const l of this.parked.list) l.m.geometry = Math.hypot(l.x - x, l.y - y) < l.r - 700 + R ? this.parked.near : this.parked.far; } if (this.lodN) { const R = this.nearTrees || 150; this.treeR.value = R; for (const l of this.lodN) l.m.visible = Math.hypot(l.x - x, l.y - y) < l.r - 150 + R + 5; } for (const [L, lo] of this.lods) if (L) { const f = Math.max(lo, k); for (const l of L) l.m.visible = Math.hypot(l.x - x, l.y - y) < l.r * f + 5; }
     if (this.lodB) for (const l of this.lodB) l.m.visible = Math.hypot(l.x - x, l.y - y) < l.r + (this.viewDist || 7000);
   }
   // ---------------------------------------------------------------- data
@@ -574,7 +575,7 @@ export class AstanaTrack {
     const porchG = mergeGeometries([part(3.4, 0.15, 2.0, 0, 0.075, 0.1, 0x8d8b86), part(3.0, 0.08, 0.35, 0, 0.04, -1.05, 0x7b7974), part(3.6, 0.14, 2.2, 0, 2.78, 0.0, 0x3c4248), part(3.66, 0.26, 0.07, 0, 2.76, -1.1, 0x59626a), part(0.09, 2.6, 0.09, -1.62, 1.45, -0.95, 0x3c4248), part(0.09, 2.6, 0.09, 1.62, 1.45, -0.95, 0x3c4248),
       part(2.5, 2.55, 0.10, 0, 1.4, 0.88, 0x4a4f54), part(1.15, 2.15, 0.08, -0.45, 1.23, 0.82, 0x2b3036), part(0.75, 1.0, 0.03, -0.45, 1.6, 0.77, 0x7d97a6), part(0.85, 2.15, 0.06, 0.68, 1.23, 0.82, 0x6f8896), part(0.05, 0.5, 0.05, 0.02, 1.2, 0.76, 0xc9ced2), part(0.16, 0.24, 0.03, 1.3, 1.45, 0.81, 0xb4b9bd),
       part(0.05, 1.1, 1.5, -1.62, 0.72, -0.15, 0x8ea6b2), part(0.05, 1.1, 1.5, 1.62, 0.72, -0.15, 0x8ea6b2), part(0.34, 0.07, 0.34, 0, 2.67, 0.1, 0xfff4dc), part(0.32, 0.6, 0.32, 1.25, 0.45, -0.6, 0x3f5a48)]), porchM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 });
-    tiled(this.group, porchG, porchM, porch, set2, { lod: 260, lodList: this.lodD }); tiled(this.group, new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), gm, plant, set2, { lod: 900, lodList: this.lodD });
+    tiled(this.group, porchG, porchM, porch, set2, { lod: 260, lodList: this.lodD, ts: 220 }); tiled(this.group, new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), gm, plant, set2, { lod: 900, lodList: this.lodD });
   }
   buildTrees() {
     const spots = [];
@@ -604,11 +605,11 @@ const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alph
     items.forEach(t => { const k = Math.sin(t.x * 0.013) + Math.sin(t.y * 0.017) + rnd() * 0.9; t.kind = t.grove !== undefined ? [0, 2, 1, 0, 2, 1, 1][t.grove % 7] : k > 1.35 ? 2 : k > 0.2 ? 1 : 0; });   // species come in stretches, like real street planting
     this.lod = []; const kinds = [ST.treeGeometry(rnd, { h: 7.2, r: 1.9, ry: 2.3 }), ST.treeGeometry(rnd, { h: 8.6, r: 1.35, ry: 3.1, cards: 24, size: 2.0 }), ST.spruceGeometry()];
     // near trees in full, far ones as a few big cards: each tree switches by itself at 150 m, in the vertex shader
-    this.eye = { value: new THREE.Vector3() }; const half = (m, far) => { const c = far ? m.clone() : m, prev = m.onBeforeCompile; if (far) { c.userData = { time: m.userData.time }; c.defines = Object.assign({}, m.defines); } const eye = this.eye;
-      c.onBeforeCompile = sh => { prev?.call(c, sh); sh.uniforms.uEye = eye; sh.vertexShader = 'uniform vec3 uEye;\n' + sh.vertexShader.replace('#include <project_vertex>', `if (${far ? 'distance(instanceMatrix[3].xz, uEye.xz) < 150.0' : 'distance(instanceMatrix[3].xz, uEye.xz) >= 150.0'}) transformed = vec3(0.0);\n#include <project_vertex>`); }; c.customProgramCacheKey = () => (m === firMat ? 'fir' : 'crown') + far; return c; };
+    this.eye = { value: new THREE.Vector3() }; this.treeR = { value: 150 }; const half = (m, far) => { const c = far ? m.clone() : m, prev = m.onBeforeCompile; if (far) { c.userData = { time: m.userData.time }; c.defines = Object.assign({}, m.defines); } const eye = this.eye, tr = this.treeR;
+      c.onBeforeCompile = sh => { prev?.call(c, sh); sh.uniforms.uEye = eye; sh.uniforms.uTreeR = tr; sh.vertexShader = 'uniform vec3 uEye;\nuniform float uTreeR;\n' + sh.vertexShader.replace('#include <project_vertex>', `if (${far ? 'distance(instanceMatrix[3].xz, uEye.xz) < uTreeR' : 'distance(instanceMatrix[3].xz, uEye.xz) >= uTreeR'}) transformed = vec3(0.0);\n#include <project_vertex>`); }; c.customProgramCacheKey = () => (m === firMat ? 'fir' : 'crown') + far; return c; };
     const farCrown = half(crownMat, true), farFir = half(firMat, true); half(crownMat, false); half(firMat, false); this.crownFar = farCrown; this.setSeason(this.seasonId);
     const paint = (im, i, t) => { set(im, i, t); const v = 0.85 + t.l * 0.6; im.setColorAt(i, col.setRGB(v * (0.92 + t.sat * 0.25), v, v * 0.95)); }, farG = [ST.treeGeometry(rnd, { h: 7.2, r: 1.5, ry: 2.0, cards: 7, size: 3.7 }), ST.treeGeometry(rnd, { h: 8.6, r: 1.0, ry: 2.8, cards: 8, size: 3.1 }), ST.spruceGeometry(true)];
-    kinds.forEach((g, k) => { const L = items.filter(t => t.kind === k); tiled(this.group, g, k === 2 ? firMat : crownMat, L, paint, { lod: 150, lodList: this.lod, ts: 260 }); tiled(this.group, farG[k], k === 2 ? farFir : farCrown, L, paint, { shadow: false, lod: 850, lodList: this.lod, ts: 700 }); });
+    kinds.forEach((g, k) => { const L = items.filter(t => t.kind === k); tiled(this.group, g, k === 2 ? firMat : crownMat, L, paint, { lod: 150, lodList: this.lodN = this.lodN || [], ts: 130 }); tiled(this.group, farG[k], k === 2 ? farFir : farCrown, L, paint, { shadow: false, lod: 850, lodList: this.lod, ts: 420 }); });
     items.forEach(t => this.addCollider({ t: 'c', x: t.x, y: t.y, r: 0.35 }));
     this.treeCount = N;
   }
@@ -704,7 +705,8 @@ const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alph
     const carG = ST.parkedCarGeometry();
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.45, roughness: 0.32 });
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), col = new THREE.Color();
-    tiled(this.group, carG, mat, items, (im, i, t) => { q.setFromAxisAngle(Y, t.a); m4.compose(new THREE.Vector3(t.x, 0, -t.y), q, one); im.setMatrixAt(i, m4); im.setColorAt(i, col.setHex(t.c)); }, { lod: 700, lodList: this.lod });
+    tiled(this.group, carG, mat, items, (im, i, t) => { q.setFromAxisAngle(Y, t.a); m4.compose(new THREE.Vector3(t.x, 0, -t.y), q, one); im.setMatrixAt(i, m4); im.setColorAt(i, col.setHex(t.c)); }, { lod: 700, lodList: this.lod, ts: 170 });
+    { const J = clusterIndex(carG.attributes.position, carG.attributes.normal, carG.index ? carG.index.array : Uint32Array.from({ length: carG.attributes.position.count }, (_, i) => i), 0, carG.index ? carG.index.count : carG.attributes.position.count, 0.24), h = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(carG.attributes)) h.setAttribute(k, a); h.setIndex(J); h.boundingSphere = carG.boundingSphere; this.parked = { near: carG, far: h, list: this.lod.filter(l => l.m.material === mat) }; }
     for (const t of items) this.addCollider({ t: 'b', x: t.x, y: t.y, hx: 2.3, hz: 0.9, a: t.a });
     this.parkedCount = items.length;
   }

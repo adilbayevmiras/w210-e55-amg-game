@@ -21,6 +21,7 @@ import { Net, SEND_HZ } from './net.js';
 import { Smoke } from './smoke.js';
 import { ExhaustFx } from './exhaustfx.js';
 import { Bot } from './bot.js';
+import { LOD, setLite } from './lod.js';
 import { Graphics, QUALITY, cloudDome } from './gfx.js';
 import { UPSCALE } from './upscale.js';
 import { AstanaTrack } from './astana/city.js';
@@ -52,6 +53,8 @@ const autoQuality = () => {
   const cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 4;
   if (touch && small) return cores >= 8 && mem >= 6 ? 'medium' : 'low';
   if (touch || cores <= 4) return 'medium';
+  // a graphics chip built into an ordinary laptop processor gets the middle preset
+  try { const gl = renderer.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'), n = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); if (/intel|uhd|iris|mali|adreno|powervr|radeon\(tm\) graphics|vega|swiftshader|llvmpipe|basic render/i.test(n) && !/arc|rx |radeon pro/i.test(n)) return 'medium'; } catch (e) { /* not told */ }
   return 'high';
 };
 const gfx = new Graphics(renderer, scene, camera, QUALITY[store.get('quality', '')] ? store.get('quality', '') : autoQuality());
@@ -250,6 +253,7 @@ const audio = new EngineAudio();
 // multiplayer state (see the multiplayer section below); ?peerhost=&peerport= points at a self-hosted signalling server
 const qp = new URLSearchParams(location.search);
 const net = new Net(qp.get('peerhost') ? { host: qp.get('peerhost'), port: +qp.get('peerport') || 9000, path: qp.get('peerpath') || '/', secure: false } : {});
+const online = { on: store.get('online', 1) !== 0, busy: false, meet: 0, tries: 0, timer: 0 };
 const mp = { seq: 0, session: null, remotes: new Map(), lastSend: 0, fins: new Map(), myFin: null, lastMe: '' };
 
 function makeEnt(paintHex, isBot, beam) {
@@ -265,7 +269,7 @@ function makeEnt(paintHex, isBot, beam) {
 const TRAFFIC = { off: ['Нет', 0], normal: ['Обычный', 1], dense: ['Плотный', 1.9] };
 function makeTraffic() {
   if (GAME.traffic) { GAME.traffic.dispose(); GAME.traffic = null; } const k = TRAFFIC[GAME.trafficMode] ? TRAFFIC[GAME.trafficMode][1] : 1;
-  if (GAME.track.city && k && !net.active) GAME.traffic = new Traffic(GAME.track, scene, Math.round((gfx.q === 'low' ? 16 : gfx.q === 'medium' ? 24 : 34) * k));   // everyone in a room would see different cars, so not in multiplayer
+  if (GAME.track.city && k && (!net.active || net.pub)) GAME.traffic = new Traffic(GAME.track, scene, Math.round((gfx.q === 'low' ? 16 : gfx.q === 'medium' ? 24 : 34) * k));   // everyone in a room would see different cars, so not in multiplayer
 }
 // kerb stones: a thump per wheel, speed lost to the climb, the wheel tugs at the steering; hard enough and the tyre goes
 function tearStrut(e, i) { const c = e.car; if (c.strut[i] >= 1) return; c.strut[i] = 1; e.vis.kick?.(i, 2.2); c.r += (i % 2 ? -1 : 1) * 0.25 * Math.min(1, c.speed / 12); GAME.shake = Math.max(GAME.shake || 0, 1.4); audio.strut(); navigator.vibrate?.([60, 40, 120]); toast(`Вырвало ${['переднюю левую', 'переднюю правую', 'заднюю левую', 'заднюю правую'][i]} стойку! Машину тянет, езжай тихо. Почини в «Ремонт»`); }
@@ -303,7 +307,7 @@ function setupSession(mapId = GAME.mapId, mode = GAME.mode, paint = GAME.paint) 
   for (const e of GAME.ents) e.vis.remove(scene); GAME.ents = [];
   smoke.clear(); clearSkids(); shards.clear();
   const T = MAPS[mapId];   // the city is built once and kept: a restart used to build all of it again and leave the old textures in memory
-  if (T === MAPS.astana && cityKept) { GAME.track = cityKept; scene.add(cityKept.group); } else GAME.track = new T(scene); if (T === MAPS.astana) cityKept = GAME.track; sunShade.dirty = true; const fresh = GAME.track !== warmed; warmed = GAME.track;
+  if (T === MAPS.astana && cityKept) { GAME.track = cityKept; scene.add(cityKept.group); } else GAME.track = new T(scene); if (T === MAPS.astana && !cityKept) { cityKept = GAME.track; shrink(cityKept.group); } sunShade.dirty = true; const fresh = GAME.track !== warmed; warmed = GAME.track;
   const PAINTS = paintsOf(GAME.carId), pHex = PAINTS[paint].hex;
   GAME.player = makeEnt(pHex, false, true); GAME.player.vis.dirt.player = true; GAME.player.vis.dirt.reset(); GAME.player.vis.setRims(GAME.rim); applyGarage(); if (washM.on) { washM.exit(); document.body.classList.remove('washing'); }
   const withBot = mode === 'race' && !net.active;
@@ -314,7 +318,7 @@ function setupSession(mapId = GAME.mapId, mode = GAME.mode, paint = GAME.paint) 
     b.ai = new Bot(GAME.track, mapId === 'drag' ? { latG: 0.8 * gk, brakeG: 0.85 * gk } : { latG: 0.82 * gk, brakeG: 0.82 * gk, laneOffset: 2.8 });
     b.react = 0.22 + Math.random() * 0.2;
   }
-  GAME.ents.forEach((e, k) => { const p = k === 0 && net.active ? gridPose(mpSlot()) : GAME.track.startPose(k === 0 ? 0 : 1); e.car.reset(p.x, p.y, p.yaw); const n = GAME.track.nearest(p.x, p.y, 0); e.idx = n.i; e.lat0 = n.lat; e.prevS = n.s; e.total = n.s > GAME.track.length / 2 ? n.s - (GAME.track.length || 0) : n.s; });
+  GAME.ents.forEach((e, k) => { const p = k === 0 && net.active && !net.pub ? gridPose(mpSlot()) : GAME.track.startPose(k === 0 ? 0 : 1); e.car.reset(p.x, p.y, p.yaw); const n = GAME.track.nearest(p.x, p.y, 0); e.idx = n.i; e.lat0 = n.lat; e.prevS = n.s; e.total = n.s > GAME.track.length / 2 ? n.s - (GAME.track.length || 0) : n.s; });
   if (GAME.player && GAME.track.closed) { const e = GAME.player; e.total = e.prevS - GAME.track.length; }
   { const t = { ...GAME.tune }; delete t.espOff; Object.assign(GAME.player.car.tune, t); if (GAME.tune.espOff) GAME.player.car.esp = false; }
   GAME.ents.filter(e => e.isBot && GAME.track.closed).forEach(e => { e.total = e.prevS - GAME.track.length; });
@@ -344,7 +348,15 @@ function loadModel(id) {
   if (modelJobs[id]) return modelJobs[id];
   return modelJobs[id] = Promise.all([loadGlb(id, CARS[id]), hasCabin(id) ? loadGlb(id, { file: `cabin-${id}.js`, glb: `cabin_${id}.glb`, glob: '__CABIN_' + id.toUpperCase() }).catch(e => { console.warn('cabin', e); return null; }) : null]).then(([m, c]) => { m.userData.cabin = c; return models[id] = m; }, e => { delete modelJobs[id]; throw e; });
 }
-function loadGlb(id, C) {
+// a phone does not show the difference between a 2048 and a 1024 picture on a car, but pays four times the memory for it
+const SMALL = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820 || gfx.q === 'low';
+function shrink(scene) {
+  if (!SMALL) return scene; const done = new Set();
+  scene.traverse(o => { for (const m of o.isMesh ? [].concat(o.material) : []) for (const k in m) { const t = m[k]; if (!t || !t.isTexture || done.has(t.source)) continue; done.add(t.source); const i = t.source.data, w = i && (i.naturalWidth || i.width), h = i && (i.naturalHeight || i.height), f = 1024 / Math.max(w || 0, h || 0); if (!(f < 1) || i.data) continue; const c = document.createElement('canvas'); c.width = Math.round(w * f); c.height = Math.round(h * f); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(i, 0, 0, c.width, c.height); t.source.data = c; t.source.needsUpdate = true; } });
+  return scene;
+}
+function loadGlb(id, C) { return loadGlb0(id, C).then(shrink); }
+function loadGlb0(id, C) {
   const parseBuf = (buf, res, rej) => { const cib = window.createImageBitmap; window.createImageBitmap = undefined;
     try { new GLTFLoader().parse(buf, '', g => res(g.scene), rej); } finally { window.createImageBitmap = cib; } };
   const viaScript = () => new Promise((res, rej) => {
@@ -427,7 +439,7 @@ function buildMenu() {
   mpMeCheck(); mpRenderLobby();
 }
 buildMenu();
-function startGame() { if (!loaded) return; if (net.active && !net.isHost && !mp.session) { toast('Ждём, пока хост начнёт заезд'); } setupSession(GAME.mapId, GAME.mode, GAME.paint); if (net.isHost) net.setSession({ map: GAME.mapId, mode: GAME.mode, wx: GAME.weather, sn: GAME.season, night: GAME.night, n: ++mp.seq }); GAME.started = true; GAME.paused = false; $('intro').hidden = true; audio.start(); }
+function startGame() { if (!loaded) return; if (net.active && !net.pub && !net.isHost && !mp.session) { toast('Ждём, пока хост начнёт заезд'); } setupSession(GAME.mapId, GAME.mode, GAME.paint); if (net.isHost && !net.pub) net.setSession({ map: GAME.mapId, mode: GAME.mode, wx: GAME.weather, sn: GAME.season, night: GAME.night, n: ++mp.seq }); onlineSync(); GAME.started = true; GAME.paused = false; $('intro').hidden = true; audio.start(); }
 $('start').addEventListener('click', () => { startGame(); if (loaded) stats.play(GAME.carId); });
 stats.visit().then(v => { const el = $('visits'); if (el) el.textContent = v ? `Игру открывали ${v.toLocaleString('ru-RU')} раз · вы играли ${stats.mine('plays')}` : stats.mine('plays') ? `Вы играли ${stats.mine('plays')} раз` : ''; });
 setInterval(() => { if (GAME.started && !GAME.paused && !document.hidden) stats.minute(); }, 60000);
@@ -490,7 +502,7 @@ function command(c) {
     case 'hornOff': audio.horn(false); break;
     case 'hornTap': audio.horn(true); setTimeout(() => audio.horn(false), 450); break;
     case 'respawn': respawn(P); break;
-    case 'restart': if (net.active && !net.isHost) { toast('Заезд перезапускает хост'); break; } setupSession(); if (net.isHost) net.setSession({ map: GAME.mapId, mode: GAME.mode, wx: GAME.weather, sn: GAME.season, night: GAME.night, n: ++mp.seq }); toast('Заново'); break;
+    case 'restart': if (net.active && !net.pub && !net.isHost) { toast('Заезд перезапускает хост'); break; } setupSession(); if (net.isHost && !net.pub) net.setSession({ map: GAME.mapId, mode: GAME.mode, wx: GAME.weather, sn: GAME.season, night: GAME.night, n: ++mp.seq }); toast('Заново'); break;
     case 'menu': openMenu(); break;
     case 'pause': GAME.paused = !GAME.paused; break;
   }
@@ -568,7 +580,7 @@ function weatherLight() {
   else if (w === 'snow') { F.color.set(0x141a26); hemi.intensity = 0.11; }
   if (dull) { F.near = Math.min(F.near, w === 'snow' ? 40 : 90); F.far = Math.min(F.far, w === 'snow' ? 750 : 1500); stars.visible = false; }
 }
-function applyLod() { blobM.opacity = gfx.Q.shadow ? 0.45 : 0.72; if (GAME.track) GAME.track.lodK = (gfx.q === 'low' ? 0.7 : 1) * (GAME.dyn?.lod ?? 1); }
+function applyLod() { blobM.opacity = gfx.Q.shadow ? 0.45 : 0.72; if (GAME.track) GAME.track.lodK = (gfx.q === 'low' ? 0.7 : 1) * (GAME.dyn?.lod ?? 1); LOD.px = ({ ultra: 0.6, high: 0.9, medium: 1.2, low: 1.6 }[gfx.q] || 1) / (GAME.dyn?.lod ?? 1); GAME.track && (GAME.track.nearTrees = { ultra: 170, high: 130, medium: 70, low: 38 }[gfx.q] || 130, GAME.track.lq = null); LOD.cut = { ultra: 420, high: 420, medium: 260, low: 150 }[gfx.q] || 420; }
 function applyView() {
   const v = GAME.track.view; ground.visible = !GAME.track.ownGround; const vd = { ultra: 9000, high: 7000, medium: 4000, low: 2400 }[gfx.q] || 7000; applyLod(); GAME.viewFar = v ? Math.min(v.far, vd + 1000) : 3000; GAME.track.viewDist = vd; if (GAME.track.facade) GAME.track.facade.userData.room.value = { ultra: 170, high: 120, medium: 85, low: 45 }[gfx.q] || 85;
   sky.scale.setScalar(v ? 4 : 1); stars.scale.setScalar(v ? 4 : 1);
@@ -878,9 +890,9 @@ let touchT = 0; for (const e of ['keydown', 'pointerdown', 'pointermove', 'wheel
 const restT = now => { const P = GAME.player; if (!P || P.car.speed > 0.3 || P.ctl.thr > 0.02 || forced.on || GAME.phase === 'count' || washM.on) touchT = now; return (now - touchT) / 1000; };
 function skipFrame(now) {
   if (PACE.prev) { PACE.s.push(now - PACE.prev); if (PACE.s.length >= 30) { PACE.s.sort((a, b) => a - b); PACE.hz = Math.max(30, Math.min(360, 1000 / Math.max(2, PACE.s[6]))); PACE.s = []; } } PACE.prev = now;
-  if (loaded && GAME.track && (GAME.paused || !GAME.started) && !net.active) return now - last < 62;
+  if (loaded && GAME.track && (GAME.paused || !GAME.started) && (!net.active || net.pub)) return now - last < 62;
   // the car stands and nobody touches anything: twenty frames a second are enough
-  if (loaded && GAME.track && !net.active && !GAME.traffic?.near && restT(now) > 4) return now - last < 46;
+  if (loaded && GAME.track && !mp.remotes.size && !GAME.traffic?.near && restT(now) > 4) return now - last < 46;
   const n = Math.max(1, Math.floor((PACE.hz + 4) / PACE.cap)); PACE.k = (PACE.k + 1) % n; return PACE.k !== 0;
 }
 function frame(now) {
@@ -925,7 +937,9 @@ function frame(now) {
   { const Q = car.strut, run = GAME.started && !GAME.paused; audio.suspension(run ? Math.max(...Q) : 0, run && Q.some(q => q >= 1), car.speed, 1 / 60); }
   const maxSlip = Math.max(...car.kap.map(Math.abs), ...car.alpha.map(a => Math.abs(a) * 1.1));
   audio.update(car.misfire > 0 ? car.rpm * (1 + (Math.random() - 0.5) * 0.10 * car.misfire) * (Math.sin(GAME.simT * car.rpm / 9.55 / 4) > 0.6 ? 1 - 0.12 * car.misfire : 1) : car.rpm, P.ctl.thr * (car.misfire > 0 && Math.random() < 0.3 ? 0.2 : 1), car.speed, GAME.started && !GAME.paused && car.speed > 3 && car.surfaceMu[0] > 0.9 ? Math.max(0, Math.min(1, (maxSlip - (car.vx < -0.5 ? 0.45 : 0.14)) * 4)) : 0, { health: car.engK, misfire: car.misfire, grass: car.surfaceMu[0] < 0.9 && car.speed > 0.5 && weather.id !== 'snow', snow: weather.id === 'snow', spin: Math.abs(car.w[2] * car.spec.rr - car.vx), shift: car.shiftT > 0, reverse: car.reverse, flat: car.flat.some(Boolean) });
-  P.vis.outside = !CAMS[GAME.cam].rigid;
+  P.vis.outside = !CAMS[GAME.cam].rigid; LOD.h = gfx.ih || renderer.domElement.height; LOD.far = scene.fog.far * 1.03;
+  // on phones and weak computers the car seen from behind is a joined copy; the real one comes back for the cabin, open doors, the wash and close looks
+  { const v = P.vis, D = v.dmg?.state, whole = !D || !(D.front || D.rear || D.left || D.right); setLite(v, (gfx.q === 'low' || gfx.q === 'medium') && GAME.started && !GAME.paused && v.outside && !washM.on && !GAME.hoodView && whole && v.doorA < 0.01 && v.trunkA < 0.01 && !(v.hoodA > 0.01) && !v.doors && !v.trunk && !v.hood && car.speed > 1.2 || (v.lite?.on && car.speed > 0.1 && whole && v.outside && !washM.on), gfx.q === 'low' ? 0.022 : 0.013); }
   updateCamera(dt, now / 1000);
   if (washM.on) { washM.keys = input; if (!GAME.look) washM.camera(camera, car, dt); washM.update(dt, camera, audio); }
   else if (tr.washSt) { const inB = tr.washSt.bayOf(car) >= 0; if (!inB) GAME.washSkip = false; $('washgo').hidden = !(inB && car.speed < 0.6 && !GAME.washSkip); }
@@ -943,7 +957,7 @@ function frame(now) {
   { const D = GAME.dyn = GAME.dyn || { t: 0, n: 0, acc: 0, lod: 1, good: 0, warm: 0, slow: 0 }; const fdt = Math.min(0.25, raw || 0.016); D.warm += fdt; if (restT(now) > 3.9) { D.acc = D.n = 0; D.warm = 2; } if (D.warm > 3) { D.acc += fdt; D.n++; }
     if (D.acc > 1.6 && !GAME.manual && GAME.started && !GAME.paused) { const T = Math.max(PACE.cap, PACE.hz / Math.max(1, Math.floor((PACE.hz + 4) / PACE.cap))) / 60; const fps = D.n / D.acc; D.acc = 0; D.n = 0; GAME.fps = Math.round(fps);
       const room = 1000 / (60 * T), hot = gfx.gpu > room * 0.6, cool = !gfx.gpu || gfx.gpu < room * 0.38;   // the chip should rest about half of the time: that is what keeps the laptop and the phone cool
-      if (fps < 48 * T || hot) { D.good = 0; if (!gfx.atFloor) gfx.setScale((gfx.scale || 1) - (fps < 32 * T ? 0.14 : 0.07)); else if ((fps < 44 * T || gfx.gpu > room * 0.75) && D.lod > 0.45) { D.lod -= 0.15; applyLod(); } else if (fps < 42 * T && PACE.cap === 60 && ++D.slow >= 3) { PACE.cap = 30; D.slow = 0; toast('Включил ровные 30 кадров: устройству тяжело'); } }
+      if (fps < 48 * T || hot) { D.good = 0; if (!gfx.atFloor) gfx.setScale((gfx.scale || 1) - (fps < 32 * T ? 0.14 : 0.07)); else if ((fps < 44 * T || gfx.gpu > room * 0.75) && D.lod > 0.45) { D.lod -= 0.15; applyLod(); } else if (fps < 42 * T && ++D.slow >= 2 && !store.get('quality', '') && gfx.q !== 'low') { D.slow = 0; gfx.setQuality(gfx.q === 'high' || gfx.q === 'ultra' ? 'medium' : 'low'); applyShadowQuality(); resize(); D.lod = 1; D.warm = 0; applyView(); toast('Графика проще: так плавнее'); } else if (fps < 42 * T && PACE.cap === 60 && D.slow >= 3) { PACE.cap = 30; D.slow = 0; toast('Включил ровные 30 кадров: устройству тяжело'); } }
       else if (fps > 56 * T && cool && ++D.good >= 2) { D.good = 0; D.slow = 0; if (D.lod < 1) { D.lod = Math.min(1, D.lod + 0.1); applyLod(); } else gfx.setScale((gfx.scale || 1) + 0.06); } } }
 }
 
@@ -1041,8 +1055,8 @@ function mpAddRemote(p) {
   loadModel(p.car).then(model => {
     if (mp.remotes.get(p.id) !== r) return;
     const spec = CARS[p.car].spec;
-    r.vis = new CarVisual(scene, model, { paint: paintsOf(p.car)[(p.paint | 0) % 5].hex, beam: false, smoke: null, spec }); addBlob(r.vis); if (p.rim && RIMS.some(q => q.id === p.rim)) r.vis.setRims(p.rim);
-    r.ghost = { x: 0, y: 0, yaw: 0, vx: 0, vy: 0, ax: 0, ay: 0, steer: 0, wang: [0, 0, 0, 0], rpm: 900, speed: 0, reverse: false, gear: 1, spec, env: weather.env, misfire: 0, odo: 0, esp: true, depth: [0, 0, 0, 0],
+    r.vis = new CarVisual(scene, model, { paint: paintsOf(p.car)[(p.paint | 0) % 5].hex, beam: false, smoke: null, spec }); addBlob(r.vis); if (p.rim && RIMS.some(q => q.id === p.rim)) r.vis.setRims(p.rim); setLite(r.vis, true, gfx.q === 'low' ? 0.035 : 0.02);
+    r.ghost = { x: 0, y: 0, yaw: 0, flat: [0, 0, 0, 0], strut: [0, 0, 0, 0], vx: 0, vy: 0, ax: 0, ay: 0, steer: 0, wang: [0, 0, 0, 0], rpm: 900, speed: 0, reverse: false, gear: 1, spec, env: weather.env, misfire: 0, odo: 0, esp: true, depth: [0, 0, 0, 0],
       surfaceMu: [0, 0, 0, 0], w: [0, 0, 0, 0], alpha: [0, 0, 0, 0], kap: [0, 0, 0, 0], fz: [0, 0, 0, 0] };
     r.vis.root.visible = false; mpLabel(r);
   }).catch(() => {});
@@ -1072,32 +1086,63 @@ function mpLeave() {
   mp.session = null; mp.lastMe = ''; mp.fins.clear(); document.body.classList.remove('mpguest'); buildMenu();
   if (GAME.track) setupSession();
 }
+// ---------- random players: "Поехали" in the city also puts you into an open room ----------
+online.no = /claude/i.test(location.hostname); addEventListener('securitypolicyviolation', e => { if (/peerjs/.test(e.blockedURI)) { online.no = true; mpBadge(); } });   // a page that may not reach the network
+const onlineFits = () => online.on && !online.no && GAME.mapId === 'astana' && GAME.mode === 'free';
+function onlineSync() {
+  if (net.active && !net.pub) return;   // a room with friends stays as it is
+  if (!onlineFits()) { clearTimeout(online.timer); if (net.pub || online.busy) onlineLeave(); return; }
+  if (!net.pub && !online.busy) onlineGo();
+}
+function onlineLeave() { online.busy = false; net.leave(); for (const id of [...mp.remotes.keys()]) mpDropRemote(id); mp.lastMe = ''; mpRenderLobby(); }
+async function onlineGo(quiet) {
+  if (online.busy || net.active) return; online.busy = true; clearTimeout(online.timer); if (!quiet) mpStatus('Ищем игроков…'); mpBadge();
+  const again = s => { online.timer = setTimeout(() => { if (onlineFits() && GAME.started && !net.active) onlineGo(true); }, s * 1000); };
+  try {
+    const r = await net.quick(mpMe()); online.busy = false; online.tries = 0; mp.lastMe = JSON.stringify(mpMe()); mpStatus(''); online.meet = r.host || quiet ? 0 : performance.now() + 20000;
+    if (!quiet) toast(r.host ? 'Онлайн: пока никого, ждём игроков' : 'Онлайн: вы в общей комнате'); mpRenderLobby(); buildMenu();
+  } catch (e) { online.busy = false; if (net.active || !onlineFits()) return; mpStatus('Онлайн сейчас недоступен, едете один', true); if (!quiet) toast('Онлайн недоступен, едете один'); mpBadge(); if (++online.tries < 6) again(30 * online.tries); }
+}
+// next to another player, on the road and not on top of anybody
+function onlineMeet(id) {
+  const near = [...mp.remotes.values()].filter(r => r.buf.length && r.buf[r.buf.length - 1].d[10] === GAME.mapId && performance.now() - r.buf[r.buf.length - 1].at < 4000); if (!near.length || !GAME.track.city) return false;
+  mp.pickN = (mp.pickN || 0) + 1; const r = near.find(q => q.id === id) || near[mp.pickN % near.length], d = r.buf[r.buf.length - 1].d, busy = [...near.map(q => { const e = q.buf[q.buf.length - 1].d; return [e[0], e[1]]; }), ...(GAME.traffic?.cars || []).map(c => [c.x, c.y])];
+  for (const k of [16, 26, -18, 38, 52, -30, 70]) { const p = GAME.track.respawnPose(d[0] - Math.cos(d[2]) * k, d[1] - Math.sin(d[2]) * k, d[2]); if (busy.some(b => Math.hypot(b[0] - p.x, b[1] - p.y) < 7)) continue; const c = GAME.player.car; c.reset(p.x, p.y, p.yaw); camPos.set(p.x - Math.cos(p.yaw) * 6.2, 2, -(p.y - Math.sin(p.yaw) * 6.2)); toast('Рядом ' + r.name); return true; }
+  return false;
+}
+function mpBadge() {
+  const b = $('mpbadge'); b.onclick = () => { if (net.pub && !onlineMeet()) toast('Пока никого нет, ждём игроков'); };
+  if (net.pub) { const n = net.players.size; b.hidden = false; b.textContent = n > 1 ? `Онлайн: ${n} ${n < 5 ? 'игрока' : 'игроков'} · к игроку` : 'Онлайн: ждём игроков'; } else if (online.busy) { b.hidden = false; b.textContent = 'Ищем игроков…'; } else if (!net.active) b.hidden = true;
+  if (online.no) $('onhint').textContent = 'Другие игроки доступны в версии игры на GitHub: здесь странице закрыта сеть.';
+  $('online').hidden = online.no; $('online').innerHTML = [[1, 'Онлайн со всеми'], [0, 'Один']].map(([v, t]) => `<button class="chip${v === +online.on ? ' sel' : ''}" data-on="${v}">${t}</button>`).join('');
+  $('online').querySelectorAll('[data-on]').forEach(q => q.onclick = () => { online.on = q.dataset.on === '1'; store.set('online', +online.on); if (GAME.started) onlineSync(); else if (!online.on && net.pub) onlineLeave(); mpBadge(); });
+}
 net.on.roster = list => { mpSyncRemotes(list); mpRenderLobby(); };
-net.on.state = (id, m) => { const r = mp.remotes.get(id); if (!r || !m.d) return; r.buf.push({ at: performance.now(), d: m.d }); if (r.buf.length > 40) r.buf.shift(); r.p = m.p ?? r.p; if (m.f != null) r.fin = m.f; };
+net.on.state = (id, m) => { const r = mp.remotes.get(id); if (!r || !m.d) return; if (online.meet && net.pub) { if (performance.now() < online.meet && GAME.started && !GAME.paused) { if (m.d[10] === GAME.mapId) { r.buf.push({ at: performance.now(), d: m.d }); online.meet = 0; onlineMeet(id); } } else if (performance.now() > online.meet) online.meet = 0; } r.buf.push({ at: performance.now(), d: m.d }); if (r.buf.length > 40) r.buf.shift(); r.p = m.p ?? r.p; if (m.f != null) r.fin = m.f; };
 net.on.left = id => { const r = mp.remotes.get(id); if (r) toast(r.name + ' вышел'); mpDropRemote(id); };
 net.on.session = s => mpApplySession(s);
 net.on.finish = (id, t) => { mp.fins.set(id, t); const r = mp.remotes.get(id); if (r) { r.fin = t; toast(`${r.name} финишировал: ${fmtT(t)} с`); } };
-net.on.closed = msg => { toast(msg); mpLeave(); };
+net.on.closed = (msg, pub) => { if (pub) { for (const id of [...mp.remotes.keys()]) mpDropRemote(id); mpRenderLobby(); if (onlineFits()) { online.timer = setTimeout(() => { if (onlineFits() && !net.active) onlineGo(true); }, 300 + Math.random() * 2500); } return; } toast(msg); mpLeave(); };
 net.on.status = msg => { $('mpstatus').textContent = msg; };
 function mpStatus(t, err) { const el = $('mpstatus'); el.textContent = t; el.classList.toggle('err', !!err); }
 async function mpHost() {
+  if (net.pub || online.busy) onlineLeave();
   mpStatus('Создаём комнату…');
   try { const code = await net.host(mpMe()); mp.lastMe = JSON.stringify(mpMe()); mpStatus(''); buildMenu(); toast('Комната ' + code + ' — отправьте код друзьям'); }
   catch (e) { mpStatus('Не удалось создать комнату: ' + (e.type || e.message || e), true); }
 }
 async function mpJoin() {
   const code = $('mpcode').value.trim();
-  if (!/^\d{4}$/.test(code)) { mpStatus('Код — 4 цифры', true); return; }
+  if (!/^\d{4}$/.test(code)) { mpStatus('Код — 4 цифры', true); return; } if (net.pub || online.busy) onlineLeave();
   mpStatus('Подключаемся к комнате ' + code + '…');
   try { const s = await net.join(code, mpMe()); mp.lastMe = JSON.stringify(mpMe()); mpStatus(''); document.body.classList.add('mpguest'); buildMenu(); if (s) mpApplySession(s); else mpStatus('В комнате. Ждём, пока хост нажмёт «Поехали»'); }
   catch (e) { mpStatus(e.message || String(e), true); }
 }
 function mpRenderLobby() {
   const box = $('mp'); if (!box) return;
-  const inRoom = net.active;
+  mpBadge(); const inRoom = net.active && !net.pub;
   $('mpform').hidden = inRoom; $('mproom').hidden = !inRoom;
-  $('mpbadge').hidden = !inRoom;
-  if (!inRoom) return;
+  if (!inRoom) return; $('mpbadge').hidden = false;
   const list = net.roster();
   $('mpcodeview').textContent = net.code;
   $('mplist').innerHTML = list.map(p => `<div class="mpp${p.id === net.id ? ' me' : ''}"><b>${esc(p.name)}${p.host ? ' · хост' : ''}${p.id === net.id ? ' (вы)' : ''}</b><span>${CARS[p.car] ? CARS[p.car].name : p.car}</span></div>`).join('');
@@ -1105,7 +1150,7 @@ function mpRenderLobby() {
   $('mpbadge').textContent = `Комната ${net.code} · ${list.length} ${list.length === 1 ? 'игрок' : list.length < 5 ? 'игрока' : 'игроков'}`;
 }
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-$('mp').hidden = false; $('mpsect').hidden = false;
+$('mp').hidden = false; $('mpsect').hidden = false; mpBadge();
 $('mpname').value = store.get('mpname', '');
 $('mpname').oninput = () => { store.set('mpname', $('mpname').value.trim().slice(0, 16)); mpMeCheck(); };
 $('mphost').onclick = () => mpHost();
@@ -1176,6 +1221,7 @@ window.__game = {
   dirt(v) { GAME.player.vis.dirt.amount = v; GAME.player.vis.ws?.setDirt(v * 0.9); }, wiper(m) { GAME.wiper = m; }, ws: () => GAME.player.vis.ws, vis: () => GAME.player.vis, ent: () => GAME.player, batt(v) { if (v != null) GAME.batt = v; return GAME.batt; }, noDraw(v) { GAME.noDraw = v; }, wash: { enter: () => washEnter(), exit: () => washExit(), mode: washM, step(dt) { washM.camera(camera, GAME.player.car, 0); washM.update(dt, camera, audio); }, st: () => GAME.track.washSt, aim(x, y, on = true) { washM.aim = [x, y]; washM.ptr = on ? { p: [x, y], spray: true, last: [0, 0] } : null; } }, tearStrut: i => tearStrut(GAME.player, i), setMods(o) { Object.assign(GAME.mods, o); applyGarage(); }, repair, crashTest(x, y, nx, ny, dv) { const c = GAME.player.car, a = Math.cos(c.yaw), b = Math.sin(c.yaw); GAME.player.crashT = 0; crash(GAME.player, c.x + x * a - y * b, c.y + x * b + y * a, nx * a - ny * b, nx * b + ny * a, dv); }, track: () => GAME.track, setRim(id) { GAME.rim = id; GAME.player.vis.setRims(id); }, setCam(i) { GAME.cam = i; GAME.look = null; }, setWeather(id) { setWeather(id, true); }, traffic: () => GAME.traffic, trafficMode(m) { GAME.trafficMode = m; makeTraffic(); }, heat: () => GAME.heat, kerbs: () => GAME.kerbN || 0, season(id) { if (id) setSeason(id, true); return GAME.season; }, weather, look(o) { GAME.look = o; },
   // video capture: stop the animation loop and render frames at a fixed time step, at full resolution, without the HUD
   manual(on) { GAME.manual = on; document.body.classList.toggle('rec', on); if (on) gfx.setScale(1); else { last = performance.now(); requestAnimationFrame(frame); } }, frameAt(t) { frame(t); }, setAuto(on) { GAME.autoPlayer = on; },
+  online: () => ({ ...online, pub: !!net.pub, room: net.code }), goOnline: v => { online.on = v; onlineSync(); }, meet: () => onlineMeet(),
   net: () => ({ active: net.active, code: net.code, isHost: net.isHost, id: net.id, roster: net.roster(), session: mp.session, fins: [...mp.fins.values()],
     remotes: [...mp.remotes.values()].map(r => ({ name: r.name, car: r.car, vis: !!r.vis, visible: !!(r.vis && r.vis.root.visible), x: r.ghost ? +r.ghost.x.toFixed(2) : null, y: r.ghost ? +r.ghost.y.toFixed(2) : null, n: r.buf.length, fin: r.fin, ind: r.vis ? r.vis.L.indL.some(m => m.emissiveIntensity > 0) || r.vis.blinkOn : false })) }),
   mpHost: () => mpHost(), mpJoin: code => { $('mpcode').value = code; return mpJoin(); }, mpLeave: () => mpLeave(), mpName: n => { $('mpname').value = n; $('mpname').oninput(); },

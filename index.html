@@ -89,7 +89,7 @@ body.hud-off .hud{display:none}
 #mplist{display:flex;flex-direction:column;gap:4px}.mpp{display:flex;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:10px;background:rgba(255,255,255,.05);font-size:13px}.mpp.me{outline:1px solid rgba(255,210,74,.5)}.mpp span{color:#aab3bf}
 .mphint{font-size:12px;color:#aab3bf;margin:2px 0 0}#mpstatus{font-size:12px;color:#aab3bf;min-height:0}#mpstatus.err{color:#ff7b7b}
 .mpguest #maps,.mpguest #modes{pointer-events:none;opacity:.45}
-#mpbadge{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 150px);z-index:6;padding:5px 9px;border-radius:10px;background:rgba(10,12,16,.6);font-size:12px;font-weight:800;pointer-events:none}
+#mpbadge{position:fixed;left:10px;top:calc(max(10px,env(safe-area-inset-top)) + 222px);z-index:6;padding:5px 9px;border-radius:10px;background:rgba(10,12,16,.6);font-size:12px;font-weight:800;color:#fff;cursor:pointer}
 .mpstand{display:flex;flex-direction:column;gap:2px;margin-top:6px}
 body.rec>*:not(#c){display:none!important}
 .sect{font-size:12px;font-weight:800;color:#aab3bf;margin:14px 0 6px}
@@ -134,6 +134,7 @@ details.kbd{margin-top:12px}details.kbd summary{cursor:pointer;font-size:12px;fo
   #minimap{width:96px;height:96px;top:calc(max(10px,env(safe-area-inset-top)) + 50px)}
   #racebox{left:auto;right:10px;top:calc(max(10px,env(safe-area-inset-top)) + 50px);padding:6px 10px}#racebox .big{font-size:30px}
   #dragbox{top:calc(max(10px,env(safe-area-inset-top)) + 50px)}
+  #mpbadge{top:calc(max(10px,env(safe-area-inset-top)) + 180px)}
   #street{top:calc(max(10px,env(safe-area-inset-top)) + 152px);font-size:11px;max-width:150px}
   #tourbox{left:auto;right:10px;top:calc(max(10px,env(safe-area-inset-top)) + 50px);padding:6px 10px;max-width:230px}
   #lmcard{top:calc(max(10px,env(safe-area-inset-top)) + 110px);padding:6px 14px}#lmcard b{font-size:16px}
@@ -176,7 +177,7 @@ body.lm #offroad{display:none!important}
 #washgo{position:fixed;left:50%;bottom:32%;transform:translateX(-50%);z-index:30;height:54px;padding:0 26px;border-radius:16px;border:0;background:#1b78e0;color:#fff;font:800 18px Montserrat,Arial,sans-serif;cursor:pointer}
 #washgo[hidden]{display:none}
 #washui{display:none;position:fixed;left:14px;bottom:14px;z-index:30;width:min(360px,calc(100vw - 28px));padding:14px;border-radius:18px;background:rgba(10,14,20,.86);border:1px solid var(--line);color:#eef3f8;touch-action:none}
-body.washing #washui{display:block}body.washing .hud,body.washing .top,body.washing .brand,body.washing .pad,body.washing #minimap,body.washing #street,body.washing #lmcard,body.washing .ctl{display:none!important}
+body.washing #washui{display:block}body.washing .hud,body.washing .top,body.washing .brand,body.washing .pad,body.washing #minimap,body.washing #street,body.washing #mpbadge,body.washing #lmcard,body.washing .ctl{display:none!important}
 .wbar{display:flex;align-items:center;gap:8px;margin-top:8px;font:700 13px Montserrat,Arial,sans-serif}.wbar span{width:52px}.wbar i{flex:1;height:8px;border-radius:5px;background:rgba(255,255,255,.14);overflow:hidden}.wbar b{display:block;height:100%}.wbar em{width:40px;text-align:right;font-style:normal}
 #washtip{margin:10px 0;font:600 14px/1.35 Montserrat,Arial,sans-serif;color:#cfe0f2;min-height:38px}
 </style>
@@ -253,6 +254,7 @@ body.washing #washui{display:block}body.washing .hud,body.washing .top,body.wash
     <p id="cdesc">M113 V8 · 354 л.с. · 1710 кг. Физика сверена с замерами Car and Driver и Road &amp; Track.</p>
     
     <p class="touchhint">На телефоне: кнопки ◀ ▶ — руль, ГАЗ, ТОРМОЗ (стоя — задний ход), РУЧНИК; переключатели вверху и в меню ⋯.</p>
+    <div class="sect">Другие игроки</div><div class="chips" id="online"></div><div class="mphint" id="onhint">В городе вас сразу поставит рядом со случайным игроком. Игроки соединяются напрямую, поэтому их устройства видят IP-адреса друг друга.</div>
     <div class="sect" id="mpsect" hidden>Играть с друзьями</div>
     <div class="mp" id="mp" hidden>
       <div id="mpform">
