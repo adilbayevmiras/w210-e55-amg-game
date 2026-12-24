@@ -613,11 +613,11 @@ export class CarVisual {
       spn.position.z = u.z0 - out * f.inward / 1000; u.turn.position.z = out * f.inward / 1000;   // larger offset = wheel sits further in; the brakes stay on the hub
       if (u.small !== !!R.smallBrakes) { u.small = !!R.smallBrakes; const B = brakeGeometry(ax, u.small); u.turn.children[0].geometry = B.front; u.turn.children[1].geometry = B.edge; u.fix.children[0].geometry = B.cal; }
       for (const s of u.stock) s.visible = R.id === 'stock' && !/^Mesheswheel00[45]/.test(s.name);
-      if (R.id === 'stock') { const tk = R.tyre[ax].join('/'); this.tyreMats = this.tyreMats || {}; const q = new THREE.Mesh(tyreGeometry(R.tyre[ax][0] / 2000 + 0.002, 0.270), this.tyreMats[tk] = this.tyreMats[tk] || tyreMaterials(R.tyre[ax])); q.castShadow = q.receiveShadow = true; if (u.rim) spn.remove(u.rim); u.rim = side(new THREE.Group()); u.rim.add(q); spn.add(u.rim); }
+      if (R.id === 'stock') { const tk = R.tyre[ax].join('/'); this.tyreMats = this.tyreMats || {}; const q = new THREE.Mesh(tyreGeometry(R.tyre[ax][0] / 2000 + 0.002, 0.270), this.tyreMats[tk] = this.tyreMats[tk] || tyreMaterials(R.tyre[ax])); q.receiveShadow = true; if (u.rim) spn.remove(u.rim); u.rim = side(new THREE.Group()); u.rim.add(q); spn.add(u.rim); }
       if (R.id !== 'stock') {
         if (u.rim) spn.remove(u.rim);
         const g = rimGeometry(R.id, f.half), rim = side(new THREE.Group()), tk = R.tyre[ax].join('/'); this.tyreMats = this.tyreMats || {};
-        for (const [geo, mat] of [[g.face, m[R.id]], [g.lip, R.id.startsWith('cromo') ? m.lip : m[R.id]], [g.dark, m.dark], [tyreGeometry(R.tyre[ax][0] / 2000, flange(R.id)), this.tyreMats[tk] = this.tyreMats[tk] || tyreMaterials(R.tyre[ax], R.inch)]]) { const q = new THREE.Mesh(geo, mat); q.castShadow = q.receiveShadow = true; rim.add(q); }
+        for (const [geo, mat] of [[g.face, m[R.id]], [g.lip, R.id.startsWith('cromo') ? m.lip : m[R.id]], [g.dark, m.dark], [tyreGeometry(R.tyre[ax][0] / 2000, flange(R.id)), this.tyreMats[tk] = this.tyreMats[tk] || tyreMaterials(R.tyre[ax], R.inch)]]) { const q = new THREE.Mesh(geo, mat); q.receiveShadow = true; rim.add(q); }
         if (u.cap) { const box = new THREE.Box3().setFromBufferAttribute(u.cap.geometry.attributes.position), cap = u.cap.clone(); cap.visible = true; cap.scale.setScalar(0.88); const zc = out < 0 ? box.min.z : box.max.z; cap.position.z += out * (g.capZ + 0.003) - zc * 0.88; spn.add(cap); if (u.capC) spn.remove(u.capC); u.capC = cap; }   // the model's own centre cap moves over
         spn.add(rim); u.rim = rim;
       } else if (u.capC) { spn.remove(u.capC); u.capC = null; }
@@ -631,7 +631,7 @@ export class CarVisual {
     for (const [k, re, plate, x, dir] of [['F', /^(Paint11_|8_Meshestaillights|Meshesbumperf0|5_Meshesdoorr|L2_|L3_)/, 1, 2.13, 1], ['R', /^Paint10_/, null, -2.16, -1]]) {
       const g = new THREE.Group(), inner = new THREE.Group(), list = []; body.add(g); body.traverse(o => { if (o.isMesh && re.test(o.name)) list.push(o); }); if (plate !== null && this.plates && this.plates[plate]) list.push(this.plates[plate]);
       for (const o of list) g.attach(o);
-      const add = (geo, m, px, py, pz, ry = 0) => { const q = new THREE.Mesh(geo, m); q.position.set(px, py, pz); q.rotation.y = ry; q.castShadow = q.receiveShadow = true; inner.add(q); };
+      const add = (geo, m, px, py, pz, ry = 0) => { const q = new THREE.Mesh(geo, m); q.position.set(px, py, pz); q.rotation.y = ry; q.receiveShadow = true; inner.add(q); };
       add(new THREE.BoxGeometry(0.05, 0.11, 0.86), alu, x, 0.46, 0); for (const s of [-1, 1]) { add(new THREE.BoxGeometry(0.05, 0.11, 0.36), alu, x - dir * 0.045, 0.46, s * 0.60, dir * s * 0.26); add(new THREE.BoxGeometry(0.16, 0.09, 0.09), alu, x - dir * 0.10, 0.46, s * 0.46); }
       add(new THREE.BoxGeometry(0.05, 0.07, 1.1), foam, x + dir * 0.045, 0.46, 0);
       if (dir > 0) { add(new THREE.BoxGeometry(0.04, 0.34, 1.02), blk, 1.98, 0.42, 0); for (let i = 0; i < 9; i++) add(new THREE.BoxGeometry(0.006, 0.006, 0.98), alu, 2.004, 0.28 + i * 0.036, 0); for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.045, 0.05, 0.05, 20), blk, 2.10, 0.36, s * 0.30); }
