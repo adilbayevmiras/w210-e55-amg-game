@@ -36,7 +36,7 @@ export class Dirt {
           ${CABIN}
           vec4 wsh = uWashOn > 0.5 ? texture(uWash, (vCar - uWashMin) / uWashSize) : vec4(0.0, 1.0, 0.0, 0.0);
           #ifndef NO_DIRT
-          if (cabin > 0.5) { wsh = vec4(0.0); }
+          if (cabin > 0.5 && abs(vCar.z) < zl - 0.07) { wsh = vec4(0.0); }   // the outer skin of the doors is not the cabin
           if (uDirt * wsh.g > 0.004) {
             float dk = uDirt * wsh.g, y = vCar.y, low = 1.0 - smoothstep(0.25, 0.37 + 0.95 * uDirt, y);
             float arch = (1.0 - smoothstep(0.35, 0.95, length((vCar.xy - vec2(uArch.x, 0.42)) * vec2(0.8, 1.0)))) + (1.0 - smoothstep(0.35, 0.95, length((vCar.xy - vec2(uArch.y, 0.45)) * vec2(0.8, 1.0))));
@@ -65,7 +65,7 @@ export class Dirt {
           #ifdef USE_CLEARCOAT
             material.clearcoat *= 1.0 - clamp(vDirtK * 1.5, 0.0, 1.0); material.clearcoat = max(material.clearcoat, wax);
           #endif`).replace('void main() {', 'float vDirtK = 0.0;\nvoid main() {'); };
-      m.customProgramCacheKey = () => key + '|dirt4' + native; m.needsUpdate = true;
+      m.customProgramCacheKey = () => key + '|dirt5' + native; m.needsUpdate = true;
     } });
     // seats, dashboard, door cards: they take no dirt, only the cabin light
     if (this.vis.kind === 'w210' || this.vis.det) this.vis.root.traverse(o => { if (!o.isMesh || Array.isArray(o.material)) return; const m = o.material; if (!m.isMeshStandardMaterial || done.has(m) || lit.has(m)) return; lit.add(m); const own = !!o.userData.own, prev = m.onBeforeCompile, key = m.customProgramCacheKey();
@@ -99,8 +99,10 @@ export class Dirt {
     tex.needsUpdate = true;
   }
   // share of the body still dirty / foamed / waxed / wet, measured on the car's real surface points
+  // foam creeps over what the lance has missed once most of the body is covered
+  creep(k) { for (let i = 0; i < data.length; i += 4) data[i] = Math.min(255, data[i] + k); tex.needsUpdate = true; }
   stats() {
-    if (!this.pts) { this.pts = []; this.vis.root.updateMatrixWorld(true); const inv = this.vis.root.matrixWorld.clone().invert(), v = new THREE.Vector3(); this.vis.root.traverse(o => { if (!o.isMesh || !/^Paint/.test(o.name)) return; const a = o.geometry.attributes.position, st = Math.max(1, Math.floor(a.count / 90)); for (let i = 0; i < a.count; i += st) { v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld).applyMatrix4(inv); const g = [0, 1, 2].map(k => Math.max(0, Math.min(G[k] - 1, Math.floor(([v.x, v.y, v.z][k] - MIN[k]) / SIZE[k] * G[k])))); this.pts.push((g[2] * G[1] * G[0] + g[1] * G[0] + g[0]) * 4); } }); }
+    if (!this.pts) { this.pts = []; this.vis.root.updateMatrixWorld(true); const inv = this.vis.root.matrixWorld.clone().invert(), v = new THREE.Vector3(); this.vis.root.traverse(o => { if (!o.isMesh || !(o.material === this.vis.paint || /^Paint/.test(o.name)) || o.geometry.attributes.position.count < 20) return; const a = o.geometry.attributes.position, st = Math.max(1, Math.floor(a.count / 90)); for (let i = 0; i < a.count; i += st) { v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld).applyMatrix4(inv); const g = [0, 1, 2].map(k => Math.max(0, Math.min(G[k] - 1, Math.floor(([v.x, v.y, v.z][k] - MIN[k]) / SIZE[k] * G[k])))); this.pts.push((g[2] * G[1] * G[0] + g[1] * G[0] + g[0]) * 4); } }); }
     const s = [0, 0, 0, 0]; for (const i of this.pts) for (let k = 0; k < 4; k++) s[k] += data[i + k]; const n = this.pts.length * 255 || 1; return { foam: s[0] / n, dirt: s[1] / n * this.amount, wax: s[2] / n, wet: s[3] / n };
   }
   finish() { this.left = true; const s = this.stats(); this.wax = s.wax; if (s.dirt < 0.03) { this.amount = 0; for (let i = 0; i < data.length; i += 4) { data[i + 1] = 255; } } for (let i = 0; i < data.length; i += 4) data[i] = 0; tex.needsUpdate = true; return s; }

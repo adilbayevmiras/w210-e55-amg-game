@@ -21,7 +21,7 @@ export const onAxis = (t, off = 0) => [AXIS.a[0] + AXIS.d[0] * t + AXIS.n[0] * o
 
 // extra named buildings placed by their position relative to the axis
 export const EXTRA = {
-  goldenN: onAxis(260, 105), goldenS: onAxis(260, -105),     // the two golden towers flanking the boulevard by Ak Orda
+  goldenN: [684, 831], goldenS: [647, 691],     // the two golden towers flanking the boulevard by Ak Orda
   kmg: onAxis(2380, 0),                                        // KazMunayGas HQ arching over the boulevard
   transport: onAxis(560, -330),                                // Transport Tower
   concert: onAxis(1950, 330),                                  // Central Concert Hall "Kazakhstan"

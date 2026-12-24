@@ -40,7 +40,8 @@ export class WashMode {
     for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, e => { if (!this.on) return; e.stopImmediatePropagation(); this.ptr = null; }, true);
     canvas.addEventListener('contextmenu', e => { if (this.on) e.preventDefault(); }); canvas.addEventListener('wheel', e => { if (!this.on) return; e.preventDefault(); e.stopImmediatePropagation(); this.dist = Math.max(3.2, Math.min(5.2, this.dist + Math.sign(e.deltaY) * 0.25)); }, { passive: false, capture: true });
   }
-  enter(vis) { this.on = true; vis.root.updateMatrixWorld(true); this.vis = vis; this.tool = 'foam'; this.pts.visible = this.gun.visible = true; this.meshes = []; vis.root.traverse(o => { if (o.isMesh && o.visible && o.geometry.attributes.position.count > 60 && /^(Paint|Mesheswindscreen|Mesheswind|Meshesbodyshellbodyshell00[13]1|Meshesdoor|Meshesbumper|2_|Meshesskirts)/.test(o.name)) this.meshes.push(o); }); for (const k of ['FL', 'FR', 'RL', 'RR']) vis.parts[`Wheel_${k}_steer`]?.traverse(o => { if (o.isMesh && !this.meshes.includes(o)) this.meshes.push(o); }); if (!this.meshes.length) vis.root.traverse(o => { if (o.isMesh && o.visible) this.meshes.push(o); }); this.render(); }
+  enter(vis) { this.on = true; vis.root.updateMatrixWorld(true); this.vis = vis; this.tool = 'foam'; this.pts.visible = this.gun.visible = true; this.meshes = []; vis.root.traverse(o => { if (!o.isMesh || !o.visible || o.userData.own || /^(blob|shell)$/.test(o.name) || !o.geometry.attributes.position || o.geometry.attributes.position.count < 20) return; for (let a = o.parent; a && a !== vis.root; a = a.parent) if (!a.visible) return; this.meshes.push(o); });   // everything that can be seen from outside: joined body parts have no names of their own
+    this.render(); }
   exit() { this.on = false; this.ptr = null; this.pts.visible = this.gun.visible = false; this.L.fill(0); return this.vis.dirt.finish(); }
   camera(cam, car, dt) {
     const k = dt * 1.4; if (this.keys.left) this.az += k; if (this.keys.right) this.az -= k; if (this.keys.up) this.el = Math.min(1.1, this.el + k * 0.6); if (this.keys.down) this.el = Math.max(0.02, this.el - k * 0.6);
@@ -56,11 +57,11 @@ export class WashMode {
       const dir = tgt.clone().sub(noz), L = dir.length(); dir.normalize(); const n0 = noz.clone().addScaledVector(dir, 0.42);
       for (let k = 0; k < Math.ceil(dt * 900); k++) { const i = this.h = (this.h + 1) % this.N, j = i * 3, sp = 0.055; for (let q = 0; q < 3; q++) { this.P[j + q] = n0.getComponent(q) + dir.getComponent(q) * Math.random() * 0.2; this.V[j + q] = (dir.getComponent(q) + (Math.random() - 0.5) * sp * 2) * S[3]; } this.L[i] = Math.max(0.05, (L - 0.4) / S[3]) + (hit ? 0.03 : 0.2); }
       if (hit && hit.object === this.vis.ws?.glass && this.tool === 'water') { const p = hit.point.clone().applyMatrix4(this.vis.root.matrixWorld.clone().invert()); this.vis.ws.clean(p.z, p.y, 0.32); }
-      if (hit) { const p = hit.point.clone().applyMatrix4(this.vis.root.matrixWorld.clone().invert()); this.vis.dirt.spray(p, this.tool, dt, this.tool === 'foam' ? 0.44 : 0.36); for (let k = 0; k < 5; k++) { const i = this.h = (this.h + 1) % this.N, j = i * 3, nn = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : up; for (let q = 0; q < 3; q++) { this.P[j + q] = hit.point.getComponent(q); this.V[j + q] = (nn.getComponent(q) + (Math.random() - 0.5) * 1.6) * 1.4; } this.L[i] = 0.16 + Math.random() * 0.12; } }
+      if (hit) { const p = hit.point.clone().applyMatrix4(this.vis.root.matrixWorld.clone().invert()); this.vis.dirt.spray(p, this.tool, dt, this.tool === 'foam' ? 0.62 : 0.42); for (let k = 0; k < 5; k++) { const i = this.h = (this.h + 1) % this.N, j = i * 3, nn = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : up; for (let q = 0; q < 3; q++) { this.P[j + q] = hit.point.getComponent(q); this.V[j + q] = (nn.getComponent(q) + (Math.random() - 0.5) * 1.6) * 1.4; } this.L[i] = 0.16 + Math.random() * 0.12; } }
     }
     audio.spray?.(spraying ? this.tool : null);
     for (let i = 0; i < this.N; i++) if (this.L[i] > 0) { this.L[i] -= dt; const j = i * 3; this.V[j + 1] -= 6 * dt; for (let q = 0; q < 3; q++) this.P[j + q] += this.V[j + q] * dt; } this.pts.geometry.attributes.position.needsUpdate = this.pts.geometry.attributes.life.needsUpdate = true;
-    if ((this.t += dt) > 0.25) { this.t = 0; this.render(); }
+    if ((this.t += dt) > 0.25) { this.t = 0; this.render(); if (this.tool === 'foam' && spraying && this.s.foam > 0.35) this.vis.dirt.creep(26); }
   }
   render() { const s = this.vis.dirt.stats(); this.s = s; this.ui(this, s); }
 }

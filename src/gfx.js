@@ -242,7 +242,7 @@ export function facadeMaterial() {
   m.onBeforeCompile = sh => {
     sh.uniforms.uNight = m.userData.night; sh.uniforms.uT = m.userData.time; sh.uniforms.uRoom = m.userData.room; sh.uniforms.uSigns = { value: atlas }; sh.uniforms.uFac = fac;
     sh.vertexShader = 'attribute vec4 aStyle; varying vec3 vVD; varying vec4 vStyle; varying vec4 vUW; varying vec3 vFN; varying float vTop;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
-      vec3 sc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)), lp = position * sc; vStyle = aStyle; vFN = normal; float base = instanceMatrix[3][1]; vTop = step(1.0, base);
+      vec3 sc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)), lp = position * sc; vStyle = vec4(abs(aStyle.x), aStyle.yzw); vFN = normal; float base = instanceMatrix[3][1]; vTop = max(step(1.0, base), step(aStyle.x, -0.5));
       if (abs(normal.x) > 0.5) vUW = vec4((normal.x > 0.0 ? -lp.z : lp.z) + sc.z * 0.5, lp.y, sc.z, sc.y); else vUW = vec4((normal.z > 0.0 ? lp.x : -lp.x) + sc.x * 0.5, lp.y, sc.x, sc.y);
       { vec3 ax = instanceMatrix[0].xyz / sc.x, az = instanceMatrix[2].xyz / sc.z, vd = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz - cameraPosition, T = abs(normal.x) > 0.5 ? (normal.x > 0.0 ? -az : az) : (normal.z > 0.0 ? ax : -ax); vVD = vec3(dot(vd, T), vd.y, -dot(vd, ax * normal.x + az * normal.z)); }`);
     sh.fragmentShader = `uniform float uNight; uniform float uT; uniform float uRoom; varying vec3 vVD; uniform sampler2D uSigns; uniform highp sampler2DArray uFac; varying vec4 vStyle; varying vec4 vUW; varying vec3 vFN; varying float vTop;
@@ -277,7 +277,7 @@ vec3 roomAt(vec2 p, vec2 s, float dep, vec3 d, vec2 id, float shop, out float tv
           float bw = gnd ? 4.4 : vStyle.w, nb = max(1.0, floor(W / bw + 0.5)); bw = W / nb; float nf = max(1.0, floor((top - g0) / vStyle.z + 0.4)), fh = gnd ? g0 : (top - g0) / nf, yy = gnd ? clamp(y, 0.01, g0 - 0.01) : clamp(y - g0, 0.01, top - g0 - 0.01); u = clamp(u, 0.01, W - 0.01);
           vec2 q = vec2(u / bw, yy / fh), cell = clamp(floor(q), vec2(0.0), vec2(nb - 1.0, nf - 1.0)), gx = dUx / vec2(bw, fh), gy = dUy / vec2(bw, fh), px = abs(gx) + abs(gy); float aa = clamp(1.7 - max(px.x, px.y) * 3.0, 0.0, 1.0);
           float col = min(cell.x, nb - 1.0 - cell.x), ch = h21(vec2(col + 1.0, seed * 7.0)), rh = h21(cell + seed * 3.7 + 11.0), L; bool edge = col < 0.5 && nb > 2.5;
-          if (gnd) {
+          if (K > 11.5) L = 22.0; else if (gnd) {
             float shop = step(0.40, fract(seed * 0.731));
             if (K > 8.5 && K < 9.5) L = 21.0; else if (flush > 0.5 || K == 8.0) L = shop > 0.5 && ch > 0.45 ? 16.0 : 18.0; else if (gable) L = 20.0; else if (shop > 0.5 || K == 4.0) L = rh > 0.5 ? 16.0 : 17.0; else L = mod(cell.x + floor(seed), 4.0) < 0.5 ? 19.0 : 20.0;
           } else if (gable && abs(cell.x - floor(nb * 0.5)) > 0.5) L = K == 1.0 ? 23.0 : K == 2.0 ? 7.0 : 22.0;

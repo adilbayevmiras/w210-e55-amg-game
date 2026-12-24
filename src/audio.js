@@ -21,10 +21,16 @@ export class EngineAudio {
     if (this.ctx) this.loadLoops();
     if (this.ctx) { this.oscs.forEach((s, i) => s.g.gain.value = this.prof.mix[i]); this.lfoG.gain.value = this.prof.wob; }
   }
+  // cuts from real recordings (sounds.js): each loop is one steady engine speed; the turn-signal relay has its own click and clack
+  static unpack(b, c, rate) { const u = atob(b), n = u.length, B = c.createBuffer(1, n, rate), d = B.getChannelData(0); for (let i = 0; i < n; i++) { const v = (u.charCodeAt(i) / 255 - 0.5) * 2; d[i] = Math.sign(v) * (Math.pow(256, Math.abs(v)) - 1) / 255; } return B; }
+  real(id) { const S = window.QALA_SND; if (!S || !S.loops[id]) return null; return S.loops[id].map(([r, b]) => [r, EngineAudio.unpack(b, this.ctx, S.sr)]); }
+  arrived() { if (this.ctx) { this.loopId = null; this.loadLoops(); } }
+  mixReal(rpm) { const L = this.loops, n = L.length, G = new Array(n).fill(0); if (rpm <= L[0].rpm) G[0] = 1; else if (rpm >= L[n - 1].rpm) G[n - 1] = 1; else for (let i = 0; i < n - 1; i++) if (rpm < L[i + 1].rpm) { const k = Math.log(rpm / L[i].rpm) / Math.log(L[i + 1].rpm / L[i].rpm), q = k * k * (3 - 2 * k); G[i] = Math.cos(q * Math.PI / 2); G[i + 1] = Math.sin(q * Math.PI / 2); break; } return G; }
   // exhaust loops for this engine; the Huracan keeps its own voice
   loadLoops() {
     const id = Object.keys(EngineAudio.PROFILES).find(k => EngineAudio.PROFILES[k] === this.prof), X = { w210: { cyl: 8, pipe: [2.55, 2.95], bright: 0.42, gain: 1.0 }, gt3: { cyl: 8, pipe: [1.5, 1.7], bright: 0.85, gain: 1.25 }, x7: { cyl: 8, pipe: [2.6, 2.7], bright: 0.4, gain: 0.8 }, maybach: { cyl: 8, pipe: [3.2, 3.5], bright: 0.15, gain: 0.45 }, lc300: { cyl: 6, pipe: [2.9, 3.0], bright: 0.3, gain: 0.7 }, huracan: { cyl: 10, pipe: [1.45, 1.55], bright: 0.95, gain: 1.15 }, camry: { cyl: 4, pipe: [3.1, 3.1], bright: 0.2, gain: 0.5 }, tucson: { cyl: 4, pipe: [2.9, 2.9], bright: 0.2, gain: 0.48 } }[id];
     if (this.loopId === id) return; this.loopId = id; if (this.loops) for (const l of this.loops) { try { l.s.stop(); } catch (e) {} l.s.disconnect(); } this.loops = null; this.xcfg = X; if (!X) return;
+    const real = this.real(id); if (real) { this.realOn = true; const c = this.ctx; this.loops = real.map(([rpm, buf]) => { const s = c.createBufferSource(), g = c.createGain(); s.buffer = buf; s.loop = true; g.gain.value = 0; s.connect(g); g.connect(this.exIn); s.start(); return { s, g, rpm }; }); return; } this.realOn = false;
     const c = this.ctx, rate = 32000; this.loops = BANDS.map((rpm, i) => { const r = renderLoop({ rpm, cyl: X.cyl, pipe: X.pipe, bright: X.bright, rate, cycles: rpm < 1000 ? 8 : 14, seed: 11 + i * 97 }), b = c.createBuffer(2, r.N, rate); b.getChannelData(0).set(r.L); b.getChannelData(1).set(r.R); const s = c.createBufferSource(); s.buffer = b; s.loop = true; const g = c.createGain(); g.gain.value = 0; s.connect(g); g.connect(this.exIn); s.start(0, Math.random() * r.N / rate); return { s, g, rpm }; });
   }
   // crackle in the exhaust when the throttle shuts at high revs
@@ -98,11 +104,11 @@ export class EngineAudio {
     for (const s of this.oscs) s.o.frequency.setTargetAtTime(f * s.mult, t, 0.015);
     const load = 0.25 + 0.75 * thr, Pp = this.prof;
     if (this.loops) {   // sampled exhaust carries the sound, the oscillator stack only adds a little edge
-      const G = bandGains(rpm); this.loops.forEach((l, i) => { l.s.playbackRate.setTargetAtTime(Math.max(0.3, rpm / l.rpm), t, 0.02); l.g.gain.setTargetAtTime(G[i], t, 0.04); });
-      this.exG.gain.setTargetAtTime(this.xcfg.gain * (this.cabin ? 0.5 : 0.95) * (0.42 + 0.58 * thr) * (0.62 + 0.5 * Math.min(1, rpm / Pp.rpmN)), t, 0.05); this.exLP.frequency.setTargetAtTime((this.cabin ? 0.45 : 1) * (420 + 700 * this.xcfg.bright + (1500 + 2600 * this.xcfg.bright) * thr + rpm * 0.16), t, 0.05);
+      const G = this.realOn ? this.mixReal(rpm) : bandGains(rpm); this.loops.forEach((l, i) => { l.s.playbackRate.setTargetAtTime(Math.max(0.3, rpm / l.rpm), t, 0.02); l.g.gain.setTargetAtTime(G[i], t, 0.04); });
+      this.exG.gain.setTargetAtTime(this.xcfg.gain * (this.cabin ? 0.5 : 0.95) * (0.42 + 0.58 * thr) * (0.62 + 0.5 * Math.min(1, rpm / Pp.rpmN)), t, 0.05); this.exLP.frequency.setTargetAtTime((this.cabin ? 0.45 : 1) * ((this.realOn ? 900 : 420) + 700 * this.xcfg.bright + (this.realOn ? 3200 : 1500 + 2600 * this.xcfg.bright) * thr + rpm * 0.16), t, 0.05);
       if (this.pT > 0.7 && thr < 0.15 && rpm > 3000 && this.xcfg.bright > 0.35) this.pops(rpm); this.pT += (thr - this.pT) * 0.25;
     }
-    this.eng.gain.setTargetAtTime((this.loops ? 0.10 : 1) * Pp.gain * load * (0.55 + 0.45 * Math.min(rpm / Pp.rpmN, 1.1)), t, 0.05);
+    this.eng.gain.setTargetAtTime((this.loops ? (this.realOn ? 0.03 : 0.10) : 1) * Pp.gain * load * (0.55 + 0.45 * Math.min(rpm / Pp.rpmN, 1.1)), t, 0.05);
     this.lp.frequency.setTargetAtTime(Pp.lp0 + Pp.lpT * thr * Math.min(1, rpm / (Pp.rpmN * 0.83)) + rpm * Pp.lpR, t, 0.05);
     this.intake.gain.setTargetAtTime(Pp.intake * thr * (rpm / Pp.rpmN) ** 1.5, t, 0.05);
     this.wind.gain.setTargetAtTime(0.10 * Math.min(1.5, (speed / 45) ** 2), t, 0.1);
@@ -123,7 +129,10 @@ export class EngineAudio {
   rub(k) { const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noiseBuf; f.type = 'bandpass'; f.frequency.value = 210 + Math.random() * 60; f.Q.value = 3; g.gain.setValueAtTime((this.cabin ? 0.16 : 0.04) * k, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045); s.connect(f); f.connect(g); g.connect(this.master); s.start(t, Math.random()); s.stop(t + 0.06); }
   wiper(k, dry) { if (!this.ctx) return; if (dry) for (let q = 0; q < 5; q++) setTimeout(() => this.ctx && this.rub(k), q * 55); const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noiseBuf; f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = 1.4; const v = (this.cabin ? 0.10 : 0.03) * k; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28); s.connect(f); f.connect(g); g.connect(this.master); s.start(t, Math.random()); s.stop(t + 0.3); }
   stream() { if (!this.ctx) return null; if (!this.dst) { this.dst = this.ctx.createMediaStreamDestination(); this.master.connect(this.dst); } return this.dst.stream; }
-  tick(on) { this.blip(on ? 2600 : 1900, 0.025, 0.08); }
+  tick(on) {
+    if (!this.ctx) return; const S = window.QALA_SND, id = Object.keys(EngineAudio.PROFILES).find(k => EngineAudio.PROFILES[k] === this.prof); if (!S || !S.tick[id]) { this.blip(on ? 2600 : 1900, 0.025, 0.08); return; }
+    this.tk = this.tk || {}; const B = this.tk[id] = this.tk[id] || S.tick[id].map(b => EngineAudio.unpack(b, this.ctx, S.sr)), c = this.ctx, s = c.createBufferSource(), g = c.createGain(); s.buffer = B[on ? 0 : 1]; g.gain.value = this.cabin ? 0.55 : 0.16; s.connect(g); g.connect(this.master); s.start();
+  }
   click() { this.blip(1400, 0.02, 0.06); }
   thud() { this.blip(70, 0.18, 0.5, 'sine'); this.blip(140, 0.08, 0.2, 'triangle'); }
   horn(on) { if (!this.ctx) return; this.hornG.gain.setTargetAtTime(on ? 0.12 : 0, this.ctx.currentTime, 0.01); }
