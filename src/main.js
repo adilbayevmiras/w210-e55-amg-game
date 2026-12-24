@@ -5,6 +5,7 @@ import { Car, G, SPECS, stockTune, applyMods } from './physics.js';
 import { MAPS } from './tracks.js';
 import { EngineAudio } from './audio.js';
 import { CarVisual, paintsOf } from './carvisual.js';
+import { attachBay, hoodView } from './hood.js';
 import { META } from './carmeta.js';
 import { DETAIL } from './detail.js';
 import { hasCabin } from './cabin.js';
@@ -328,6 +329,15 @@ function loadGlb(id, C) {
     .then(buf => new Promise((res, rej) => parseBuf(buf, res, rej)))
     .catch(() => viaScript());
 }
+// the bonnet: the engine bay of this car is fetched when it is first opened
+const bays = {};
+function toggleHood() {
+  const P = GAME.player, v = P.vis, id = GAME.carId; if (v.hood) { v.hood = false; audio.thud(); return; }
+  if (P.car.speed >= 1.0) { toast('Капот — только на месте'); return; } if (!v.parts.Hood) return;
+  const open = () => { if (GAME.player.vis !== v || v.hood || P.car.speed >= 1.0) return; v.hood = true; audio.thud(); const back = id === 'huracan'; Object.assign(FREE, { yaw: back ? Math.PI - 0.35 : 0.35, pitch: 0.80, dist: innerHeight > innerWidth ? 3.3 : 2.3, head: P.car.yaw }); GAME.hoodView = true; updateButtons(); };
+  if (v.bay) return open(); if (v.bayJob) return; v.bayJob = true; if (!bays[id]) toast('Открываю капот…');
+  (bays[id] ??= loadGlb(id, { file: `bay-${id}.js`, glb: `bay_${id}.glb`, glob: '__BAY_' + id.toUpperCase() })).then(m => { attachBay(v, m); v.bayJob = false; open(); }).catch(e => { console.warn('bay', e); delete bays[id]; v.bayJob = false; toast('Подкапотка не загрузилась, проверь интернет'); });
+}
 function selectCar(id) {
   if (id === GAME.carId && models[id]) return;
   GAME.carId = id; store.set('car', id); GAME.tune = loadTune(id); GAME.tunePreset = store.get(presetKey(id), 'stock');
@@ -400,7 +410,7 @@ $('washgo').onclick = () => washEnter(); $('washdone').onclick = () => washExit(
 addEventListener('keydown', e => {
   if (keymap[e.code]) { input[keymap[e.code]] = true; e.preventDefault(); }
   if (e.repeat) return;
-  const cmds = { KeyL: 'lights', KeyK: 'high', KeyQ: 'indL', KeyE: 'indR', KeyX: 'hazard', KeyC: 'cam', KeyO: 'doors', KeyT: 'trunk', KeyN: 'night', KeyG: 'weather', KeyB: 'repair', KeyJ: 'wash', KeyU: 'wiper', KeyI: 'washer', KeyP: 'esp', KeyF: 'fog', KeyV: 'hud', KeyH: 'hornOn', KeyR: 'respawn', Escape: 'menu', KeyM: 'menu' };
+  const cmds = { KeyL: 'lights', KeyK: 'high', KeyQ: 'indL', KeyE: 'indR', KeyX: 'hazard', KeyC: 'cam', KeyO: 'doors', KeyT: 'trunk', KeyY: 'hood', KeyN: 'night', KeyG: 'weather', KeyB: 'repair', KeyJ: 'wash', KeyU: 'wiper', KeyI: 'washer', KeyP: 'esp', KeyF: 'fog', KeyV: 'hud', KeyH: 'hornOn', KeyR: 'respawn', Escape: 'menu', KeyM: 'menu' };
   if (cmds[e.code]) command(cmds[e.code]);
 });
 addEventListener('keyup', e => { if (keymap[e.code]) input[keymap[e.code]] = false; if (e.code === 'KeyH') command('hornOff'); });
@@ -423,9 +433,10 @@ function command(c) {
     case 'indL': GAME.ind = GAME.ind === -1 ? 0 : -1; GAME.hazard = false; GAME.indYaw = null; break;
     case 'indR': GAME.ind = GAME.ind === 1 ? 0 : 1; GAME.hazard = false; GAME.indYaw = null; break;
     case 'hazard': GAME.hazard = !GAME.hazard; break;
-    case 'cam': do GAME.cam = (GAME.cam + 1) % CAMS.length; while (CAMS[GAME.cam][GAME.carId]?.skip); if (CAMS[GAME.cam].free) { FREE.head = GAME.player.car.yaw; freeReset(); } toast(CAMS[GAME.cam].name); break;
+    case 'cam': if (GAME.hoodView) { GAME.hoodView = false; freeReset(); toast(CAMS[GAME.cam].name); break; } do GAME.cam = (GAME.cam + 1) % CAMS.length; while (CAMS[GAME.cam][GAME.carId]?.skip); if (CAMS[GAME.cam].free) { FREE.head = GAME.player.car.yaw; freeReset(); } toast(CAMS[GAME.cam].name); break;
     case 'doors': if (!P.vis.parts.Door_LF) { toast('У гоночной GT3 двери в этой модели не открываются'); break; } if (slow || P.vis.doors) { P.vis.doors = !P.vis.doors; audio.thud(); } else toast('Двери — только на месте'); break;
     case 'trunk': if (!P.vis.parts.Trunk) { toast('У GT3 в этой модели багажник не открывается'); break; } if (slow || P.vis.trunk) { P.vis.trunk = !P.vis.trunk; audio.thud(); } else toast('Багажник — только на месте'); break;
+    case 'hood': toggleHood(); break;
     case 'night': setNight(!GAME.night); break;
     case 'repair': repair(); break;
     case 'wash': if (washM.on) washExit(); else if (GAME.track.washSt) washEnter(); else { GAME.player.vis.dirt.wash(); toast('Помыли'); } break;
@@ -460,7 +471,7 @@ function toast(t) { const el = $('toast'); el.textContent = t; el.hidden = false
 function updateButtons() {
   const set = (id, on) => { const el = $(id); if (el) el.classList.toggle('active', !!on); };
   set('b-lights', GAME.lights); set('b-high', GAME.high); set('b-hazard', GAME.hazard); set('b-indL', GAME.ind === -1); set('b-indR', GAME.ind === 1);
-  set('b-night', GAME.night); { const w = $('b-wiper'); if (w) { w.textContent = 'Дворник: ' + WIPER.find(q => q[0] === GAME.wiper)[1].toLowerCase(); w.classList.toggle('active', GAME.wiper !== 'off'); } } { const w = $('b-weather'); if (w) { w.textContent = WEATHER[GAME.weather].name; w.classList.toggle('active', GAME.weather !== 'clear'); } } set('b-fog', GAME.fog); set('b-esp', GAME.player?.car.esp); set('b-doors', GAME.player?.vis.doors); set('b-trunk', GAME.player?.vis.trunk);
+  set('b-night', GAME.night); { const w = $('b-wiper'); if (w) { w.textContent = 'Дворник: ' + WIPER.find(q => q[0] === GAME.wiper)[1].toLowerCase(); w.classList.toggle('active', GAME.wiper !== 'off'); } } { const w = $('b-weather'); if (w) { w.textContent = WEATHER[GAME.weather].name; w.classList.toggle('active', GAME.weather !== 'clear'); } } set('b-fog', GAME.fog); set('b-esp', GAME.player?.car.esp); set('b-doors', GAME.player?.vis.doors); set('b-trunk', GAME.player?.vis.trunk); set('b-hood', GAME.player?.vis.hood);
 }
 function setNight(n) {
   GAME.night = n; GAME.track?.setNight?.(n); smoke.setNight(n); gfx.setNight(n);
@@ -576,7 +587,7 @@ const FREE = { yaw: Math.PI, pitch: 0.28, dist: 7.5, head: 0, drag: false };
 function freeReset() { FREE.yaw = Math.PI; FREE.pitch = 0.28; FREE.dist = 7.5; }
 {
   const cv = $('c'), pts = new Map(); let pinch0 = 0, dist0 = 0, lastTap = 0;
-  const isFree = () => CAMS[GAME.cam]?.free;
+  const isFree = () => GAME.hoodView || CAMS[GAME.cam]?.free;
   cv.addEventListener('pointerdown', e => {
     if (!isFree()) return; if (e.isPrimary) pts.clear(); try { cv.setPointerCapture(e.pointerId); } catch (_) {} pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pts.size === 1) { const now = performance.now(); if (now - lastTap < 320) { freeReset(); lastTap = 0; } else lastTap = now; }
@@ -587,12 +598,12 @@ function freeReset() { FREE.yaw = Math.PI; FREE.pitch = 0.28; FREE.dist = 7.5; }
     if (!isFree() || !pts.has(e.pointerId)) return;
     const p = pts.get(e.pointerId), dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
     if (pts.size === 1) { FREE.yaw -= dx * 0.008; FREE.pitch = Math.max(0.03, Math.min(1.45, FREE.pitch + dy * 0.006)); }
-    else if (pts.size === 2 && pinch0 > 0) { const [a, b] = [...pts.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); FREE.dist = Math.max(2.6, Math.min(40, dist0 * pinch0 / Math.max(d, 1))); }
+    else if (pts.size === 2 && pinch0 > 0) { const [a, b] = [...pts.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); FREE.dist = Math.max(GAME.hoodView ? 0.9 : 2.6, Math.min(40, dist0 * pinch0 / Math.max(d, 1))); }
     e.preventDefault();
   });
   const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch0 = 0; if (!pts.size) FREE.drag = false; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  cv.addEventListener('wheel', e => { if (!isFree()) return; FREE.dist = Math.max(2.6, Math.min(40, FREE.dist * Math.exp(e.deltaY * 0.0015))); e.preventDefault(); }, { passive: false });
+  cv.addEventListener('wheel', e => { if (!isFree()) return; FREE.dist = Math.max(GAME.hoodView ? 0.9 : 2.6, Math.min(40, FREE.dist * Math.exp(e.deltaY * 0.0015))); e.preventDefault(); }, { passive: false });
 }
 const camPos = new THREE.Vector3(-8, 3, 0), camLook = new THREE.Vector3();
 function updateCamera(dt, t) {
@@ -602,7 +613,9 @@ function updateCamera(dt, t) {
   const toWorld = o => new THREE.Vector3(cx + o[0] * cy + o[2] * sy, o[1], cz - o[0] * sy + o[2] * cy);
   camera.near = c.rigid ? 0.08 : 0.35; camera.far = GAME.viewFar || 3000;
   camera.fov += (c.fov + (c.rigid ? 0 : Math.min(12, car.speed * 0.12)) - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix();
-  if (c.free) {
+  const hv = GAME.hoodView && vis.hood && hoodView(vis.kind); if (GAME.hoodView && !vis.hood) { GAME.hoodView = false; freeReset(); }
+  if (hv) { const a = car.yaw + FREE.yaw, r = FREE.dist * Math.cos(FREE.pitch), o = toWorld([hv[0], hv[1], 0]), k = 1 - Math.exp(-dt * 5); camera.near = 0.06; camPos.lerp(new THREE.Vector3(o.x + Math.cos(a) * r, o.y + FREE.dist * Math.sin(FREE.pitch), o.z - Math.sin(a) * r), k); camLook.lerp(o, k); }
+  else if (c.free) {
     // follow the car's heading smoothly so the chosen angle holds while driving
     let dh = car.yaw - FREE.head; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); FREE.head += dh * Math.min(1, dt * 2.5);
     const a = FREE.head + FREE.yaw, r = FREE.dist * Math.cos(FREE.pitch);
@@ -1096,7 +1109,7 @@ window.__game = {
   get state() {
     const P = GAME.player, car = P?.car; if (!car) return { loaded, errors: errors.slice() };
     return { loaded, started: GAME.started, map: GAME.mapId, mode: GAME.mode, phase: GAME.phase, simT: GAME.simT, x: car.x, y: car.y, yaw: car.yaw, kmh: car.vx * 3.6, rpm: car.rpm, gear: car.gear, reverse: car.reverse, lat: P.lat ?? 0,
-      lights: GAME.lights, high: GAME.high, doors: P.vis.doorA, trunk: P.vis.trunkA, night: GAME.night, cam: GAME.cam, fps, esp: car.esp, ind: GAME.ind, hazard: GAME.hazard, odo: car.odo,
+      lights: GAME.lights, high: GAME.high, doors: P.vis.doorA, trunk: P.vis.trunkA, hood: P.vis.hoodA, bay: !!P.vis.bay, night: GAME.night, cam: GAME.cam, fps, esp: car.esp, ind: GAME.ind, hazard: GAME.hazard, odo: car.odo,
       chunks: GAME.track.road ? GAME.track.road.chunks.size : 0, errors: errors.slice(), smoke: smoke.live || 0, drift: GAME.drift, indHits: P.vis.indHits,
       ents: GAME.ents.map(e => ({ bot: e.isBot, x: e.car.x, y: e.car.y, kmh: e.car.vx * 3.6, total: e.total, laps: e.laps, best: e.best, finished: e.finished, finishT: e.finishT, lat: e.lat, drag: e.drag, maxLat: e.maxLat })),
       result: GAME.result ? { bot: GAME.result.winner.isBot, t: GAME.result.t } : null, falseStart: !!GAME.falseStart };

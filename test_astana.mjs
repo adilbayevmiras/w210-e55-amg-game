@@ -61,6 +61,6 @@ await G(() => window.__game.command('night'));
 for (const q of ['ultra', 'medium', 'high']) { await G(q => window.__game.quality(q), q); await new Promise(r => setTimeout(r, 1200)); }
 check('minimap drawn', await G(() => { const c = document.getElementById('minimap'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n > 3000; }));
 const stats = await G(() => window.__game.city());
-check('draw calls bounded', stats.calls < 650, `calls=${stats.calls} tris=${stats.tris}`);
+check('draw calls bounded', stats.calls < 680, `calls=${stats.calls} tris=${stats.tris}`);
 check('no page errors', errs.length === 0, JSON.stringify(errs.slice(0, 5)));
 await browser.close(); console.log(fails ? `${fails} FAILED` : 'ALL PASSED'); process.exit(fails ? 1 : 0);

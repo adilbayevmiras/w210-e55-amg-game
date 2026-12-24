@@ -7,6 +7,7 @@ import { Dirt } from './dirt.js';
 import { Windscreen } from './windscreen.js';
 import { Damage } from './damage.js';
 import { DETAIL, detailCar } from './detail.js';
+import { buildHood, bayUpdate } from './hood.js';
 import { slimCar } from './slim.js';
 import { RIMS, fitment, rimGeometry, brakeGeometry, tyreGeometry, tyreMaterials, discTexture, flange } from './rims.js';
 
@@ -132,14 +133,14 @@ export class CarVisual {
       this.buildMirrorRepeaters(lampMat);
       this.buildPlates();
       this.buildGauges();
-      this.joinTrunk(); this.buildBumpers(); this.dmg = new Damage(this);
+      this.joinTrunk(); this.buildBumpers(); buildHood(this); this.dmg = new Damage(this);
     }
     this.buildContactShadow();
     this.centreWheels();
     if (this.meta) this.fixTyres();
-    const det = this.road = isW || !!DETAIL[this.kind]; if (det && !isW) { detailCar(this); this.plates = null; this.buildPlates(); if (this.plates) { if (this.plates[0]) this.parts.Trunk.attach(this.plates[0]); if (this.plates[1]) this.bumpers.F.g.attach(this.plates[1]); } this.dmg = new Damage(this); }
+    const det = this.road = isW || !!DETAIL[this.kind]; if (det && !isW) { detailCar(this); this.plates = null; this.buildPlates(); if (this.plates) { if (this.plates[0]) this.parts.Trunk.attach(this.plates[0]); if (this.plates[1]) this.bumpers.F.g.attach(this.plates[1]); } buildHood(this); this.dmg = new Damage(this); }
     if (this.kind === 'huracan') this.buildPlates();
-    if (!det) { this.dmg = new Damage(this); this.fixedBumpers = true; const stub = () => ({ g: new THREE.Group(), inner: new THREE.Group(), on: true, parent: this.root }); this.bumpers = { F: stub(), R: stub() }; }   // dents without loose bumpers
+    if (!det) { buildHood(this); this.dmg = new Damage(this); this.fixedBumpers = true; const stub = () => ({ g: new THREE.Group(), inner: new THREE.Group(), on: true, parent: this.root }); this.bumpers = { F: stub(), R: stub() }; }   // dents without loose bumpers
     this.assignMirrors();
     if (isW) this.setRims('stock');
     if (this.kind === 'gt3') this.buildDashGT3();
@@ -719,13 +720,13 @@ export class CarVisual {
       this.engT = Math.min(87, (this.engT ?? 40) + dt * (0.25 + car.rpm / 6000)); this.fuelNeedle.rotation.z = (-124 + 98 * Math.max(0.05, 0.78 - car.odo / 500000)) * Math.PI / 180; this.tempNeedle.rotation.z = (124 - 98 * (this.engT - 40) / 120) * Math.PI / 180;
     }
     if (this.drawScreens && (this.scrT += dt) > 0.066) { this.drawScreens(this, car, { lights, high, fog, hand: car.hand, thr: car.thr, temp: car.env && car.env.temp, engine: car.misfire > 0 || (this.dmg && this.dmg.state.front > 0.6) }, this.scrT); this.scrT = 0; if (this.ambient) this.ambient.color.setHex(this.ambientHex || 0x2f86ff).multiplyScalar(night ? 1 : 0.35); }
-    if (this.domeLamp) this.domeLamp.intensity = this.doorA > 0.05 ? 0.9 : night ? 0.10 : 0;
+    if (this.domeLamp) this.domeLamp.intensity = this.hoodA > 0.05 ? (night ? 0.9 : 0.15) : this.doorA > 0.05 ? 0.9 : night ? 0.10 : 0;
     this.dirt.update(car, dt, this.root);
     if (dt > 0 && car.misfire > 0) { const j = car.misfire * 0.0035 * Math.max(0.25, 1 - car.speed / 12); this.roll += (Math.random() - 0.5) * j; this.pitch += (Math.random() - 0.5) * j * 0.5; }   // the body shivers on an uneven idle
     if (dt > 0) this.updateDebris(dt);
     if (this.bumpers && !this.bumpers.F.on) fog = false;   // the fog lamps left with the bumper
     if (this.doors && car.speed > 2.5) this.doors = false;
-    if (this.trunk && car.speed > 2.5) this.trunk = false;
+    if (this.trunk && car.speed > 2.5) this.trunk = false; if (this.hood && car.speed > 2.5) this.hood = false;
     this.doorA += ((this.doors ? 1 : 0) - this.doorA) * Math.min(1, dt * 3.5);
     this.trunkA += ((this.trunk ? 1 : 0) - this.trunkA) * Math.min(1, dt * 2.5);
     const ease = x => x * x * (3 - 2 * x), da = ease(this.doorA) * 1.15, ta = ease(this.trunkA) * (this.lidAngle || (this.lidParts ? 1.25 : 0.9));
@@ -733,6 +734,7 @@ export class CarVisual {
     if (P.Door_LF) P.Door_LF.rotation.y = -da; if (P.Door_LR) P.Door_LR.rotation.y = -da * 0.95;
     if (P.Door_RF) P.Door_RF.rotation.y = da; if (P.Door_RR) P.Door_RR.rotation.y = da * 0.95;
     if (P.Trunk) P.Trunk.rotation.z = -ta;
+    if (P.Hood) { this.hoodA += ((this.hood ? 1 : 0) - this.hoodA) * Math.min(1, dt * 2.6); if (!this.hood && this.hoodA < 0.002) this.hoodA = 0; P.Hood.rotation.z = ease(this.hoodA) * this.hoodAngle; bayUpdate(this); }
     // lamps: intensities tuned so nothing blooms into a white blob (bloom threshold is ~3 by day, ~1.1 at night)
     const em = (arr, v) => arr.forEach(m => m.emissiveIntensity = v);
     const k = night ? 1 : 1.35;

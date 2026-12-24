@@ -5,7 +5,7 @@ const V = new THREE.Vector3(), V2 = new THREE.Vector3();
 
 export function slimCar(vis) {
   const root = vis.root, P = vis.parts; root.updateMatrixWorld(true); const move = new Set([root]), stop = new Set(), before = count(root);
-  for (const [k, o] of Object.entries(P)) if (/^(Body|Door_|Trunk|Steer$|Wheel_)/.test(k) && !o.isMesh) move.add(o);
+  for (const [k, o] of Object.entries(P)) if (/^(Body|Door_|Trunk|Hood|Steer$|Wheel_)/.test(k) && !o.isMesh) move.add(o);
   if (vis.bumpers) for (const b of Object.values(vis.bumpers)) { move.add(b.g); move.add(b.inner); } if (vis.bootBox) move.add(vis.bootBox); if (vis.engineBay) move.add(vis.engineBay);
   if (vis.ws && vis.ws.hold) stop.add(vis.ws.hold); for (const m of vis.mirrorParts || []) stop.add(m); if (vis.kind === 'w210') for (const k of ['FL', 'FR', 'RL', 'RR']) stop.add(P[`Wheel_${k}_steer`]);
   // materials: refraction makes the whole scene render twice (it is switched off, the glass stays see-through), and exact copies of one material become one
