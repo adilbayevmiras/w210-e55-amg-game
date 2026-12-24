@@ -4,7 +4,7 @@ import * as THREE from 'three';
 const G = [58, 28, 28], MIN = [-2.80, 0.0, -1.18], SIZE = [5.4, 2.05, 2.36];
 const data = new Uint8Array(G[0] * G[1] * G[2] * 4); for (let i = 0; i < data.length; i += 4) data[i + 1] = 255;
 const tex = new THREE.Data3DTexture(data, ...G); tex.format = THREE.RGBAFormat; tex.type = THREE.UnsignedByteType; tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.unpackAlignment = 1; tex.needsUpdate = true;
-const U = { uDirt: { value: 0 }, uDirtCol: { value: new THREE.Color(0x4a3f33) }, uCarInv: { value: new THREE.Matrix4() }, uWash: { value: tex }, uWashMin: { value: new THREE.Vector3(...MIN) }, uWashSize: { value: new THREE.Vector3(...SIZE) }, uWashOn: { value: 0 }, uRain: { value: 0 }, uCabin: { value: 0 }, uCabA: { value: new THREE.Vector4() }, uCabB: { value: new THREE.Vector4() }, uCabC: { value: new THREE.Vector4() }, uArch: { value: new THREE.Vector2(0.62, -1.95) } };   // one set: only the player's car drives it
+const U = { uDirt: { value: 0 }, uDirtCol: { value: new THREE.Color(0x4a3f33) }, uCarInv: { value: new THREE.Matrix4() }, uWash: { value: tex }, uWashMin: { value: new THREE.Vector3(...MIN) }, uWashSize: { value: new THREE.Vector3(...SIZE) }, uWashOn: { value: 0 }, uRain: { value: 0 }, uDT: { value: 0 }, uCabin: { value: 0 }, uCabA: { value: new THREE.Vector4() }, uCabB: { value: new THREE.Vector4() }, uCabC: { value: new THREE.Vector4() }, uArch: { value: new THREE.Vector2(0.62, -1.95) } };   // one set: only the player's car drives it
 const done = new WeakSet();
 export class Dirt {
   constructor(vis) { this.vis = vis; this.amount = 0; this.wax = 0; this.patch(); }
@@ -20,7 +20,7 @@ export class Dirt {
       if (!m || !m.isMeshStandardMaterial || done.has(m) || o.userData.own || (m.emissiveMap && m.map === m.emissiveMap) || /interior|steering/i.test(m.name || '')) continue; done.add(m);
       const prev = m.onBeforeCompile, key = m.customProgramCacheKey(); m.onBeforeCompile = function (sh, r) { prev && prev.call(this, sh, r); Object.assign(sh.uniforms, U);
         sh.vertexShader = 'uniform mat4 uCarInv; varying vec3 vCar;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vCar = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
-        sh.fragmentShader = `uniform float uDirt, uWashOn, uRain, uCabin; uniform vec4 uCabA, uCabB, uCabC; uniform vec2 uArch; uniform vec3 uDirtCol, uWashMin, uWashSize; uniform highp sampler3D uWash; varying vec3 vCar;
+        sh.fragmentShader = `uniform float uDirt, uWashOn, uRain, uCabin, uDT; uniform vec4 uCabA, uCabB, uCabC; uniform vec2 uArch; uniform vec3 uDirtCol, uWashMin, uWashSize; uniform highp sampler3D uWash; varying vec3 vCar;
           float dH(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
           float dN(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(dH(i), dH(i + vec3(1,0,0)), f.x), mix(dH(i + vec3(0,1,0)), dH(i + vec3(1,1,0)), f.x), f.y), mix(mix(dH(i + vec3(0,0,1)), dH(i + vec3(1,0,1)), f.x), mix(dH(i + vec3(0,1,1)), dH(i + vec3(1,1,1)), f.x), f.y), f.z); }
         ` + sh.fragmentShader.replace('#include <lights_physical_fragment>', `
@@ -37,8 +37,8 @@ export class Dirt {
             float d = clamp((low * 0.95 + arch * 0.55 + tail * 0.75 + 0.22) * dk * (0.45 + 1.1 * n) + sp * dk * 0.35 * (0.3 + low + arch), 0.0, 0.93);
             diffuseColor.rgb = mix(diffuseColor.rgb, uDirtCol * (0.75 + 0.5 * n), d); roughnessFactor = mix(roughnessFactor, 0.96, min(1.0, d * 1.4)); metalnessFactor *= 1.0 - d; diffuseColor.a += (1.0 - diffuseColor.a) * d * 0.6; vDirtK = d;
           }
-          if (uRain > 0.01 && cabin < 0.5 && length(vViewPosition) < 14.0) {   // rain beads: spheres scattered in space, cut by the bodywork into round drops of all sizes
-            float bh = 0.0; for (int k = 0; k < 2; k++) { float cs = k == 0 ? 0.017 : 0.034; vec3 gp = vCar / cs + float(k) * 3.7, id = floor(gp), f = fract(gp) - 0.5; float hk = dH(id + 0.5); if (hk < uRain * 0.62) { vec3 o = (vec3(dH(id + 1.7), dH(id + 5.2), dH(id + 9.4)) - 0.5) * 0.4; float rr = 0.20 + 0.20 * dH(id + 2.9), q = 1.0 - dot(f - o, f - o) / (rr * rr); if (q > 0.0) bh = max(bh, sqrt(q) * rr * cs); } }
+          if (uRain > 0.01 && cabin < 0.5 && length(vViewPosition) < 14.0) {   // rain beads: spheres scattered in space, cut by the bodywork into round drops of all sizes. Each one lands, sits, slides down and is gone in 2-3 seconds
+            float bh = 0.0; for (int k = 0; k < 2; k++) { float cs = k == 0 ? 0.017 : 0.034; vec3 gp = vCar / cs + float(k) * 3.7, id = floor(gp), f = fract(gp) - 0.5; float cy = uDT / (2.0 + dH(id + 4.4)) + dH(id + 6.1), lf = fract(cy); id += floor(cy) * 0.713; float hk = dH(id + 0.5); if (hk < uRain * 0.62) { vec3 o = (vec3(dH(id + 1.7), dH(id + 5.2), dH(id + 9.4)) - 0.5) * 0.4; o.y -= 0.45 * smoothstep(0.55, 1.0, lf); float rr = (0.20 + 0.20 * dH(id + 2.9)) * smoothstep(0.0, 0.10, lf) * (1.0 - smoothstep(0.72, 1.0, lf)) * smoothstep(0.0, 0.25, uRain - hk + 0.12) + 1e-3, q = 1.0 - dot(f - o, f - o) / (rr * rr); if (q > 0.0) bh = max(bh, sqrt(q) * rr * cs); } }
             float bd = smoothstep(0.0, 0.0012, bh); if (bd > 0.0) { vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition), r1 = cross(dy, normal), r2 = cross(normal, dx); float det = dot(dx, r1); normal = normalize(mix(normal, normalize(abs(det) * normal - sign(det) * (dFdx(bh) * r1 + dFdy(bh) * r2) * 1.6), bd)); roughnessFactor = mix(roughnessFactor, 0.03, bd); diffuseColor.rgb *= 1.0 - 0.22 * bd; diffuseColor.a = max(diffuseColor.a, 0.42 * bd); }
             roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.12), uRain * 0.6 * (1.0 - vDirtK));
           }
@@ -65,12 +65,14 @@ export class Dirt {
       const a0 = this.amount; this.amount = Math.min(1, a0 + dA); this.glassAcc = (this.glassAcc || 0) + (this.amount - a0) * 0.8; if (this.glassAcc > 0.01) { this.vis.ws?.addDirt(this.glassAcc); this.glassAcc = 0; } this.dirty = (this.dirty || 0) + dA;
       if (this.dirty > 0.02 && U.uWashOn.value) { const f = this.dirty / Math.max(this.amount, this.dirty); for (let i = 0; i < data.length; i += 4) { data[i + 1] += (255 - data[i + 1]) * f; data[i] *= 0.6; data[i + 3] *= 0.7; } tex.needsUpdate = true; this.dirty = 0; }   // new dirt spreads over the clean places too
     }
-    { const r = E.aqua ? 1 : E.snow ? 0.18 : 0; U.uRain.value += (r - U.uRain.value) * Math.min(1, dt * (r > U.uRain.value ? 0.35 : 0.02 + car.speed * 0.003)); if (U.uRain.value < 0.004) U.uRain.value = 0; }
+    // water left from the wash runs off within three seconds of leaving the bay or driving away
+    if (this.wetT > 0 && dt > 0 && (this.left || car.speed > 1.5)) { this.wetT -= dt; this.dryA = (this.dryA || 0) + dt; if (this.dryA > 0.12) { const q = this.dryA * 100; this.dryA = 0; for (let i = 3; i < data.length; i += 4) if (data[i]) data[i] = Math.max(0, data[i] - q); tex.needsUpdate = true; } }
+    { const r = E.aqua ? 1 : E.snow ? 0.18 : 0; U.uRain.value += (r - U.uRain.value) * Math.min(1, dt * (r > U.uRain.value ? 0.8 : 1.5 + car.speed * 0.05)); U.uDT.value = (U.uDT.value + dt) % 3000; if (U.uRain.value < 0.02 && !r) U.uRain.value = 0; }
     U.uDirt.value = this.amount; this._c = this._c || new THREE.Color(); this._c.setHex(E.snow || E.id === 'ice' ? 0x767470 : off > 0.4 || E.aqua ? 0x3f3225 : 0x6b6152); if (dt > 0) U.uDirtCol.value.lerp(this._c, 0.02);
   }
   // spray at a point of the car (car frame). tool: foam | water | wax | dry
   spray(p, tool, dt, r = 0.30) {
-    U.uWashOn.value = 1; const c = [0, 1, 2].map(k => (([p.x, p.y, p.z][k] - MIN[k]) / SIZE[k]) * G[k] - 0.5), R = [0, 1, 2].map(k => r / SIZE[k] * G[k]);
+    U.uWashOn.value = 1; this.wetT = 3.2; this.left = false; const c = [0, 1, 2].map(k => (([p.x, p.y, p.z][k] - MIN[k]) / SIZE[k]) * G[k] - 0.5), R = [0, 1, 2].map(k => r / SIZE[k] * G[k]);
     for (let z = Math.max(0, Math.floor(c[2] - R[2])); z <= Math.min(G[2] - 1, c[2] + R[2]); z++) for (let y = Math.max(0, Math.floor(c[1] - R[1])); y <= Math.min(G[1] - 1, c[1] + R[1]); y++) for (let x = Math.max(0, Math.floor(c[0] - R[0])); x <= Math.min(G[0] - 1, c[0] + R[0]); x++) {
       const e = ((x - c[0]) / R[0]) ** 2 + ((y - c[1]) / R[1]) ** 2 + ((z - c[2]) / R[2]) ** 2; if (e >= 1) continue; const w = (1 - e) * dt, i = (z * G[1] * G[0] + y * G[0] + x) * 4, D = data;
       if (tool === 'foam') { D[i] = Math.min(255, D[i] + w * 1900); D[i + 2] = Math.max(0, D[i + 2] - w * 300); }
@@ -85,6 +87,6 @@ export class Dirt {
     if (!this.pts) { this.pts = []; this.vis.root.updateMatrixWorld(true); const inv = this.vis.root.matrixWorld.clone().invert(), v = new THREE.Vector3(); this.vis.root.traverse(o => { if (!o.isMesh || !/^Paint/.test(o.name)) return; const a = o.geometry.attributes.position, st = Math.max(1, Math.floor(a.count / 90)); for (let i = 0; i < a.count; i += st) { v.fromBufferAttribute(a, i).applyMatrix4(o.matrixWorld).applyMatrix4(inv); const g = [0, 1, 2].map(k => Math.max(0, Math.min(G[k] - 1, Math.floor(([v.x, v.y, v.z][k] - MIN[k]) / SIZE[k] * G[k])))); this.pts.push((g[2] * G[1] * G[0] + g[1] * G[0] + g[0]) * 4); } }); }
     const s = [0, 0, 0, 0]; for (const i of this.pts) for (let k = 0; k < 4; k++) s[k] += data[i + k]; const n = this.pts.length * 255 || 1; return { foam: s[0] / n, dirt: s[1] / n * this.amount, wax: s[2] / n, wet: s[3] / n };
   }
-  finish() { const s = this.stats(); this.wax = s.wax; if (s.dirt < 0.03) { this.amount = 0; for (let i = 0; i < data.length; i += 4) { data[i + 1] = 255; } } for (let i = 0; i < data.length; i += 4) data[i] = 0; tex.needsUpdate = true; return s; }
+  finish() { this.left = true; const s = this.stats(); this.wax = s.wax; if (s.dirt < 0.03) { this.amount = 0; for (let i = 0; i < data.length; i += 4) { data[i + 1] = 255; } } for (let i = 0; i < data.length; i += 4) data[i] = 0; tex.needsUpdate = true; return s; }
   wash() { this.amount = 0; this.vis.ws?.setDirt(0); this.reset(); }
 }

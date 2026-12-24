@@ -20,6 +20,7 @@ import { Net, SEND_HZ } from './net.js';
 import { Smoke } from './smoke.js';
 import { Bot } from './bot.js';
 import { Graphics, QUALITY, cloudDome } from './gfx.js';
+import { UPSCALE } from './upscale.js';
 import { AstanaTrack } from './astana/city.js';
 import { LM, TOUR } from './astana/geo.js';
 MAPS.astana = AstanaTrack;
@@ -32,10 +33,11 @@ function showError(m) { const el = $('err'); if (el) { el.textContent = 'Оши�
 const store = { get(k, d) { try { const v = localStorage.getItem('w210_' + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('w210_' + k, JSON.stringify(v)); } catch {} } };
 
 // ---------- renderer / scene ----------
-const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
 renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;   // shadows are drawn once per frame, not again for every mirror and reflection view
+ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 const envTex = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environment = envTex;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 3000);
@@ -49,9 +51,10 @@ const autoQuality = () => {
   return 'high';
 };
 const gfx = new Graphics(renderer, scene, camera, QUALITY[store.get('quality', '')] ? store.get('quality', '') : autoQuality());
-scene.add(gfx.sky); let dayEnv = gfx.bakeEnv();
+const PACE = { cap: store.get('fps', 60) === 30 ? 30 : 60, hz: 60, k: 0, prev: 0, s: [], drawn: 0 };
+gfx.eco = store.get('fps', 60) === 30; gfx.up = store.get('up', '') in UPSCALE ? store.get('up', '') : matchMedia('(pointer: coarse)').matches ? 'balance' : 'quality'; scene.add(gfx.sky); let dayEnv = gfx.bakeEnv();
 const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
-const cubeCam = new THREE.CubeCamera(0.5, 1800, cubeRT); scene.add(cubeCam); let cubeN = 0;
+const cubeCam = new THREE.CubeCamera(0.5, 1800, cubeRT); scene.add(cubeCam); let cubeN = 0, cubeFace = 0, cubeIdle = 0, cubeDone = false;
 // live reflections of the street on the paint, glass and chrome (high / ultra): a cube map around the player's car, refreshed every few frames
 // live rear view for the mirrors, rendered only from the driver's seat (small target, every 3rd frame, short draw distance)
 const rearRT = new THREE.WebGLRenderTarget(320, 160, { type: THREE.HalfFloatType });
@@ -70,9 +73,16 @@ function updateMirrors() {
 }
 function updateReflections(car) {
   if (gfx.q === 'medium' || gfx.q === 'low') { GAME.player.vis.setEnvMap(null); return; }
-  if (cubeN++ % (gfx.q === 'ultra' ? 6 : 12)) return;
+  // one side of the cube at a time, so the six extra views never land in a single frame; standing still it is refreshed about once in two seconds
+  const step = gfx.q === 'ultra' ? 1 : 2, k = cubeN++; if (k > 0 && k % step) return;
+  if (cubeFace === 0 && cubeDone) { const moved = Math.hypot(car.x - cubeCam.position.x, -car.y - cubeCam.position.z) > 0.4; if (!moved && ++cubeIdle < 60) return; cubeIdle = 0; }
   const vis = GAME.player.vis; vis.root.visible = false; const ss = gfx.sky.scale.x; gfx.sky.scale.setScalar(1600); smoke.points.visible = false;   // smoke right at the cube camera would turn the whole reflection white
-  cubeCam.position.set(car.x, 0.9, -car.y); cubeCam.update(renderer, scene); cubeRT.texture.needsPMREMUpdate = true;
+  if (!cubeDone) { cubeCam.position.set(car.x, 0.9, -car.y); cubeCam.update(renderer, scene); cubeDone = true; cubeFace = 0; }
+  else {
+    if (cubeFace === 0) { cubeCam.position.set(car.x, 0.9, -car.y); cubeCam.updateMatrixWorld(true); }
+    const prev = renderer.getRenderTarget(), T = cubeRT.texture; T.generateMipmaps = cubeFace === 5; renderer.setRenderTarget(cubeRT, cubeFace); renderer.render(scene, cubeCam.children[cubeFace]); renderer.setRenderTarget(prev); T.generateMipmaps = true;
+    if (++cubeFace === 6) { cubeFace = 0; T.needsPMREMUpdate = true; }
+  }
   gfx.sky.scale.setScalar(ss); vis.root.visible = true; smoke.points.visible = true; vis.setEnvMap(cubeRT.texture);
 }
 const clouds = cloudDome(1); clouds.material.uniforms.uSun.value.copy(gfx.sunDir); scene.add(clouds);
@@ -368,6 +378,10 @@ function buildMenu() {
   $('paintsect').hidden = $('paints').hidden = GAME.carId === 'gt3';
   $('quality').innerHTML = Object.entries(QUALITY).map(([id, q]) => `<button class="chip${id === gfx.q ? ' sel' : ''}" data-q="${id}">${q.label}</button>`).join('');
   $('quality').querySelectorAll('[data-q]').forEach(b => b.onclick = () => { gfx.setQuality(b.dataset.q); store.set('quality', b.dataset.q); applyShadowQuality(); resize(); if (GAME.track) applyView(); buildMenu(); });
+  $('upsc').innerHTML = Object.entries(UPSCALE).map(([id, u]) => `<button class="chip${id === gfx.up ? ' sel' : ''}" data-up="${id}">${u[0]}</button>`).join('');
+  $('upsc').querySelectorAll('[data-up]').forEach(b => b.onclick = () => { gfx.up = b.dataset.up; store.set('up', gfx.up); gfx.scale = 1; GAME.dyn = null; gfx.setQuality(gfx.q); resize(); buildMenu(); });
+  $('fpscap').innerHTML = [[60, '60 кадров'], [30, '30 кадров · для стрима']].map(([c, t]) => `<button class="chip${c === PACE.cap ? ' sel' : ''}" data-cap="${c}">${t}</button>`).join('');
+  $('fpscap').querySelectorAll('[data-cap]').forEach(b => b.onclick = () => { setCap(+b.dataset.cap); buildMenu(); });
   $('modes').innerHTML = MODES[GAME.mapId].map(([id, n]) => `<button class="chip${id === GAME.mode ? ' sel' : ''}" data-mode="${id}">${net.active ? n.replace('с ботом', 'с друзьями').replace('Против бота', 'Друг против друга') : n}</button>`).join('');
   $('paints').innerHTML = paintsOf(GAME.carId).map((p, i) => `<button class="paint${i === GAME.paint ? ' sel' : ''}" data-paint="${i}" title="${p.name}" style="--c:#${p.hex.toString(16).padStart(6, '0')}"></button>`).join('') + `<span class="pname">${paintsOf(GAME.carId)[GAME.paint].name}</span>`;
   $('maps').querySelectorAll('[data-map]').forEach(b => b.onclick = () => { GAME.mapId = b.dataset.map; GAME.mode = MODES[GAME.mapId][0][0]; buildMenu(); });
@@ -483,7 +497,7 @@ function setNight(n) {
 }
 // phones drop the graphics context of a page in the background: when it comes back, everything drawn once into a texture has to be drawn again
 renderer.domElement.addEventListener('webglcontextlost', e => e.preventDefault());
-renderer.domElement.addEventListener('webglcontextrestored', () => { gfx.pmrem = new THREE.PMREMGenerator(renderer); gfx.envRT = null; dayEnv = gfx.bakeEnv(); cubeN = 0; gfx.setQuality(gfx.q); renderer.shadowMap.needsUpdate = true; if (GAME.track) { setNight(GAME.night); weather.set(GAME.weather); } });
+renderer.domElement.addEventListener('webglcontextrestored', () => { gfx.pmrem = new THREE.PMREMGenerator(renderer); gfx.envRT = null; dayEnv = gfx.bakeEnv(); cubeN = 0; cubeDone = false; gfx.setQuality(gfx.q); renderer.shadowMap.needsUpdate = true; if (GAME.track) { setNight(GAME.night); weather.set(GAME.weather); } });
 // W210 garage: bumpers on / off, speed limiter, crash damage -> the car's own copy of its numbers
 function applyGarage() {
   const P = GAME.player; if (!P || !P.vis.dmg) return; const v = P.vis, M = GAME.mods;
@@ -532,7 +546,7 @@ function weatherLight() {
 }
 function applyLod() { if (GAME.track) GAME.track.lodK = (gfx.q === 'low' ? 0.7 : 1) * (GAME.dyn?.lod ?? 1); }
 function applyView() {
-  const v = GAME.track.view; ground.visible = !GAME.track.ownGround; const vd = { ultra: 9000, high: 7000, medium: 4000, low: 2400 }[gfx.q] || 7000; applyLod(); GAME.viewFar = v ? Math.min(v.far, vd + 1000) : 3000; GAME.track.viewDist = vd;
+  const v = GAME.track.view; ground.visible = !GAME.track.ownGround; const vd = { ultra: 9000, high: 7000, medium: 4000, low: 2400 }[gfx.q] || 7000; applyLod(); GAME.viewFar = v ? Math.min(v.far, vd + 1000) : 3000; GAME.track.viewDist = vd; if (GAME.track.facade) GAME.track.facade.userData.room.value = { ultra: 170, high: 120, medium: 85, low: 45 }[gfx.q] || 85;
   sky.scale.setScalar(v ? 4 : 1); stars.scale.setScalar(v ? 4 : 1);
   gfx.sky.scale.setScalar(GAME.viewFar * 1.05); clouds.scale.setScalar(GAME.viewFar * 0.82); setNight(GAME.night);
 }
@@ -832,8 +846,16 @@ const fmtT = t => t == null ? '—' : (t >= 60 ? `${Math.floor(t / 60)}:${(t % 6
 
 // ---------- render loop ----------
 let adminTick = null; let last = performance.now(), fpsAcc = 0, fpsN = 0, fps = 60;
+// Frame pacing: a 120 or 144 Hz screen would otherwise make the graphics chip do two or three times the work (heat, fan, a choppy stream).
+// Every n-th screen refresh is used, so motion stays even. Menu and pause need only a few frames a second.
+function setCap(c) { PACE.cap = c; gfx.eco = c === 30; store.set('fps', c); GAME.dyn = null; gfx.scale = 1; resize(); }
+function skipFrame(now) {
+  if (PACE.prev) { PACE.s.push(now - PACE.prev); if (PACE.s.length >= 30) { PACE.s.sort((a, b) => a - b); PACE.hz = Math.max(30, Math.min(360, 1000 / Math.max(2, PACE.s[6]))); PACE.s = []; } } PACE.prev = now;
+  if (loaded && GAME.track && (GAME.paused || !GAME.started) && !net.active) return now - last < 62;
+  const n = Math.max(1, Math.floor((PACE.hz + 4) / PACE.cap)); PACE.k = (PACE.k + 1) % n; return PACE.k !== 0;
+}
 function frame(now) {
-  if (!GAME.manual) requestAnimationFrame(frame);
+  if (!GAME.manual) { requestAnimationFrame(frame); if (skipFrame(now)) return; } PACE.drawn++;
   const raw = (now - last) / 1000; last = now; let dt = Math.min(0.1, raw) * (GAME.slow || 1); if (adminTick) adminTick(Math.min(0.1, raw) * (GAME.slow || 1));
   fpsAcc += raw; fpsN++; if (fpsAcc > 0.5) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
   if (!loaded || !GAME.track) { if (!GAME.noDraw) renderer.render(scene, camera); return; }
@@ -862,7 +884,7 @@ function frame(now) {
   }
   mpFrame(dt, now);
   if (P.vis.blinkOn !== GAME._lastBlink && (GAME.hazard || GAME.ind)) audio.tick(P.vis.blinkOn); GAME._lastBlink = P.vis.blinkOn;
-  smoke.update(dt); weather.update(dt, camera.position, tmpV.set(car.vx * Math.cos(car.yaw) - car.vy * Math.sin(car.yaw), 0, -(car.vx * Math.sin(car.yaw) + car.vy * Math.cos(car.yaw))), { interior: !!CAMS[GAME.cam].rigid, night: GAME.night, low: gfx.q === 'low', px: renderer.domElement.height });
+  smoke.update(dt); weather.update(dt, camera.position, tmpV.set(car.vx * Math.cos(car.yaw) - car.vy * Math.sin(car.yaw), 0, -(car.vx * Math.sin(car.yaw) + car.vy * Math.cos(car.yaw))), { interior: !!CAMS[GAME.cam].rigid, night: GAME.night, low: gfx.q === 'low', px: gfx.ih || renderer.domElement.height });
   tr.update(P.n ? P.n.s : 0, car); GAME.traffic?.update(dt, car, GAME.ents.map(e => e.car), (performance.now() - tr.t0) / 1000, GAME.night, { horn: () => audio.far(8), cam: camera });
   ground.position.set(car.x, -0.03, -car.y); ground.material.map.offset.set(car.x / 15, car.y / 15);
   gfx.sky.position.set(car.x, 0, -car.y); clouds.position.set(car.x, 0, -car.y); clouds.material.uniforms.uTime.value = now / 1000;
@@ -877,18 +899,18 @@ function frame(now) {
   else if (tr.washSt) { const inB = tr.washSt.bayOf(car) >= 0; if (!inB) GAME.washSkip = false; $('washgo').hidden = !(inB && car.speed < 0.6 && !GAME.washSkip); }
   else $('washgo').hidden = true;
   audio.cabin = !!CAMS[GAME.cam].rigid && GAME.cam === 3;
-  smoke.setViewport(renderer.domElement.height, camera.fov);
+  smoke.setViewport(gfx.ih || renderer.domElement.height, camera.fov);
   hud(dt); drawMinimap();
   if (GAME.noDraw) return;   // network tests: logic only
   if (!GAME.night) updateReflections(car); else GAME.player.vis.setEnvMap(null);
   updateMirrors();
-  renderer.info.reset(); gfx.render();
+  renderer.info.reset(); renderer.shadowMap.needsUpdate = true; gfx.render();
   // adaptive resolution: keep phones near 60 fps (or at least smooth) without the user touching settings
   // first the resolution within the sharp range, then the drawing distance of small things; both come back when there is headroom
   { const D = GAME.dyn = GAME.dyn || { t: 0, n: 0, acc: 0, lod: 1, good: 0, warm: 0 }; const fdt = Math.min(0.25, raw || 0.016); D.warm += fdt; if (D.warm > 3) { D.acc += fdt; D.n++; }
-    if (D.acc > 1.6 && !GAME.manual) { const fps = D.n / D.acc; D.acc = 0; D.n = 0; GAME.fps = Math.round(fps);
-      if (fps < 48) { D.good = 0; if (!gfx.atFloor) gfx.setScale((gfx.scale || 1) - (fps < 32 ? 0.14 : 0.07)); else if (fps < 40 && D.lod > 0.45) { D.lod -= 0.15; applyLod(); } }
-      else if (fps > 56 && ++D.good >= 2) { D.good = 0; if (D.lod < 1) { D.lod = Math.min(1, D.lod + 0.1); applyLod(); } else gfx.setScale((gfx.scale || 1) + 0.06); } } }
+    if (D.acc > 1.6 && !GAME.manual && GAME.started && !GAME.paused) { const T = Math.max(PACE.cap, PACE.hz / Math.max(1, Math.floor((PACE.hz + 4) / PACE.cap))) / 60; const fps = D.n / D.acc; D.acc = 0; D.n = 0; GAME.fps = Math.round(fps);
+      if (fps < 48 * T) { D.good = 0; if (!gfx.atFloor) gfx.setScale((gfx.scale || 1) - (fps < 32 * T ? 0.14 : 0.07)); else if (fps < 40 * T && D.lod > 0.45) { D.lod -= 0.15; applyLod(); } }
+      else if (fps > 56 * T && ++D.good >= 2) { D.good = 0; if (D.lod < 1) { D.lod = Math.min(1, D.lod + 0.1); applyLod(); } else gfx.setScale((gfx.scale || 1) + 0.06); } } }
 }
 
 function updatePanels() {

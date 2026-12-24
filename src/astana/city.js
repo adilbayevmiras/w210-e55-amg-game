@@ -516,8 +516,12 @@ export class AstanaTrack {
       if (b.h < 100) for (let k = 0; k < 1 + (b.w > 26 ? 1 : 0); k++) { const u = (rnd() - 0.5) * b.w * 0.6, v = (rnd() - 0.5) * b.d * 0.4; plant.push({ x: b.x + u * c - v * s, y: b.y + u * s + v * c, z: b.h, a: b.a, s: [2.5 + rnd() * 3, 1.8 + rnd() * 1.6, 2.2 + rnd() * 1.6] }); } }
     const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pave.p, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(pave.u, 2)); pg.setIndex(pave.i); pg.computeVertexNormals(); const pt = T.paving().clone(); pt.needsUpdate = true; pt.repeat.set(1, 1); const pmesh = new THREE.Mesh(pg, new THREE.MeshStandardMaterial({ map: pt, color: 0xbdbab2, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -1 })); pmesh.receiveShadow = true; pmesh.userData = { cell: 420, far: 750 }; this.group.add(pmesh);
     this.lodD = []; const gm = new THREE.MeshStandardMaterial({ color: 0xb9bcbe, roughness: 0.6, metalness: 0.2 }), set2 = (im, i, t) => { q.setFromAxisAngle(Y, t.a); m4.compose(new THREE.Vector3(t.x, t.z || 0, -t.y), q, t.s ? new THREE.Vector3(...t.s) : new THREE.Vector3(1, 1, 1)); im.setMatrixAt(i, m4); };
-    const porchG = mergeGeometries([new THREE.BoxGeometry(3.4, 0.16, 2.0).translate(0, 2.7, 0.1), new THREE.BoxGeometry(0.09, 2.7, 0.09).translate(-1.55, 1.35, -0.8), new THREE.BoxGeometry(0.09, 2.7, 0.09).translate(1.55, 1.35, -0.8), new THREE.BoxGeometry(1.6, 2.2, 0.12).translate(0, 1.1, 0.86), new THREE.BoxGeometry(3.4, 0.15, 2.0).translate(0, 0.075, 0.1)]);
-    tiled(this.group, porchG, gm, porch, set2, { lod: 260, lodList: this.lodD }); tiled(this.group, new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), gm, plant, set2, { lod: 900, lodList: this.lodD });
+    const part = (w, h, d, x, y, z, c) => { const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z), k = new THREE.Color(c), a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) a.set([k.r, k.g, k.b], i); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+    // entrance: steps, a steel door in a frame with a glazed leaf, side screens, a canopy with a fascia, a lamp and a bin
+    const porchG = mergeGeometries([part(3.4, 0.15, 2.0, 0, 0.075, 0.1, 0x8d8b86), part(3.0, 0.08, 0.35, 0, 0.04, -1.05, 0x7b7974), part(3.6, 0.14, 2.2, 0, 2.78, 0.0, 0x3c4248), part(3.66, 0.26, 0.07, 0, 2.76, -1.1, 0x59626a), part(0.09, 2.6, 0.09, -1.62, 1.45, -0.95, 0x3c4248), part(0.09, 2.6, 0.09, 1.62, 1.45, -0.95, 0x3c4248),
+      part(2.5, 2.55, 0.10, 0, 1.4, 0.88, 0x4a4f54), part(1.15, 2.15, 0.08, -0.45, 1.23, 0.82, 0x2b3036), part(0.75, 1.0, 0.03, -0.45, 1.6, 0.77, 0x7d97a6), part(0.85, 2.15, 0.06, 0.68, 1.23, 0.82, 0x6f8896), part(0.05, 0.5, 0.05, 0.02, 1.2, 0.76, 0xc9ced2), part(0.16, 0.24, 0.03, 1.3, 1.45, 0.81, 0xb4b9bd),
+      part(0.05, 1.1, 1.5, -1.62, 0.72, -0.15, 0x8ea6b2), part(0.05, 1.1, 1.5, 1.62, 0.72, -0.15, 0x8ea6b2), part(0.34, 0.07, 0.34, 0, 2.67, 0.1, 0xfff4dc), part(0.32, 0.6, 0.32, 1.25, 0.45, -0.6, 0x3f5a48)]), porchM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.15 });
+    tiled(this.group, porchG, porchM, porch, set2, { lod: 260, lodList: this.lodD }); tiled(this.group, new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), gm, plant, set2, { lod: 900, lodList: this.lodD });
   }
   buildTrees() {
     const spots = [];
@@ -742,7 +746,7 @@ const crownMat = new THREE.MeshStandardMaterial({ map: ST.leafTexture(rnd), alph
     if (car && this.lod) { const k = this.lodK || 1; for (const l of this.lod) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r * k; }
     if (car && this.lodB) for (const l of this.lodB) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r + (this.viewDist || 7000);
     if (this.water) this.water.userData.time.value = t;
-    if (this.crownMat) this.crownMat.userData.time.value = t;
+    if (this.crownMat) this.crownMat.userData.time.value = t; if (this.facade) this.facade.userData.time.value = t;
     if (car) for (const L of [this.lodT, this.lodP]) if (L) { const k = Math.max(0.55, this.lodK || 1); for (const l of L) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r * k; }
     if (car && this.lodD) { const k = this.lodK || 1; for (const l of this.lodD) l.m.visible = Math.hypot(l.x - car.x, l.y - car.y) < l.r * k; }
     if (this.district) this.district.update(t);

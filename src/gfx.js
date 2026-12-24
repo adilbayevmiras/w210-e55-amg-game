@@ -10,11 +10,13 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 
+import { Upscaler, UPSCALE } from './upscale.js';
+
 export const QUALITY = {
-  ultra: { label: 'Ультра', pr: 2.0, shadow: 4096, shadowBox: 70, bloom: 1.0, smaa: true, grade: true },
-  high: { label: 'Высокая', pr: 1.5, shadow: 2048, shadowBox: 45, bloom: 0.5, smaa: false, grade: true },
-  medium: { label: 'Средняя', pr: 2.0, shadow: 1024, shadowBox: 28, bloom: 0, smaa: false, grade: false },
-  low: { label: 'Телефон', pr: 2.0, shadow: 0, shadowBox: 20, bloom: 0, smaa: false, grade: false, low: true },   // phones: no shadows or post-processing, short draw distance, light LOD
+  ultra: { label: 'Ультра', pr: 2.0, mp: 9, shadow: 4096, shadowBox: 70, bloom: 1.0, smaa: true, grade: true },
+  high: { label: 'Высокая', pr: 1.5, mp: 4.5, shadow: 2048, shadowBox: 45, bloom: 0.5, smaa: false, grade: true },
+  medium: { label: 'Средняя', pr: 2.0, mp: 3.5, shadow: 1024, shadowBox: 28, bloom: 0, smaa: false, grade: false },
+  low: { label: 'Телефон', pr: 2.0, mp: 2.5, shadow: 0, shadowBox: 20, bloom: 0, smaa: false, grade: false, low: true },   // phones: no shadows or post-processing, short draw distance, light LOD
 };
 
 // Film curve for every quality level. The stock one washes colours out towards white; this keeps the hue, warms the daylight a little
@@ -114,21 +116,29 @@ export class Graphics {
     this.envRT = this.pmrem.fromScene(this.skyScene, 0, 1, 20000); if (parent) parent.add(s); else this.skyScene.remove(s);
     return this.envRT.texture;
   }
+  // device pixels per CSS pixel: limited by the preset, by a total pixel budget (big Retina windows) and on computers a bit lower for the light presets
+  ratio() {
+    const d = window.devicePixelRatio || 1, desk = !matchMedia('(pointer: coarse)').matches, top = Math.min(d, desk && this.Q.bloom === 0 ? 1.5 : this.Q.pr);
+    return Math.max(Math.min(1, d), Math.min(top, Math.sqrt(this.Q.mp * (this.eco ? 0.6 : 1) * 1e6 / Math.max(1, innerWidth * innerHeight))));
+  }
+  k() { return (UPSCALE[this.up] || UPSCALE.off)[1]; }
+  inner() { return this.ratio() * this.k() * (this.scale || 1); }   // what the 3D scene is drawn at
+  outer() { if (this.direct || this.k() === 1) return this.inner(); return Math.max(this.inner(), Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(8e6 / Math.max(1, innerWidth * innerHeight)))); }
   setQuality(q) {
     this.q = q; const Q = QUALITY[q] || QUALITY.high; this.Q = Q;
-    this.scale = this.scale || 1; this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.pr) * this.scale);
+    this.scale = this.scale || 1; this.scaler = this.scaler || new Upscaler(); this.renderer.setPixelRatio(this.outer());
     if (this.composer) { this.composer.dispose?.(); this.composer = null; }
     const w = innerWidth, h = innerHeight;
     if (Q.bloom > 0 || Q.grade || Q.smaa) {
       const ext = this.renderer.extensions, floatOK = ext.has('EXT_color_buffer_float') || ext.has('EXT_color_buffer_half_float');
       const rt = new THREE.WebGLRenderTarget(w, h, { type: floatOK ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: (Q.smaa || !floatOK) ? 0 : 4 });
-      const c = new EffectComposer(this.renderer, rt); c.setPixelRatio(this.renderer.getPixelRatio()); c.setSize(w, h);
+      const c = new EffectComposer(this.renderer, rt); c.setPixelRatio(this.inner()); c.setSize(w, h); c.renderToScreen = false;
       c.addPass(new RenderPass(this.scene, this.camera));
       this.prep = new ShaderPass(PrepShader); this.prep.uniforms.ca.value = 0; c.addPass(this.prep);
       if (Q.bloom > 0) { this.bloom = new UnrealBloomPass(new THREE.Vector2(w * Q.bloom, h * Q.bloom), 0.45, 0.55, 0.9); c.addPass(this.bloom); } else this.bloom = null;
       if (Q.grade) { this.grade = new ShaderPass(GradeShader); c.addPass(this.grade); } else this.grade = null;
       c.addPass(new OutputPass());
-      if (Q.smaa) c.addPass(new SMAAPass(w * this.renderer.getPixelRatio(), h * this.renderer.getPixelRatio()));
+      if (Q.smaa) c.addPass(new SMAAPass(w * this.inner(), h * this.inner()));
       this.composer = c;
     } else { this.bloom = null; this.grade = null; this.prep = null; }
     this.blackFrames = 0; this.checkN = 0;
@@ -140,24 +150,36 @@ export class Graphics {
     if (this.grade) { this.grade.uniforms.night.value = n ? 1 : 0; this.grade.uniforms.vignette.value = n ? 0.42 : 0.3; }
   }
   resize(w, h) {
-    this.renderer.setSize(w, h, false);
-    if (this.composer) { this.composer.setPixelRatio(this.renderer.getPixelRatio()); this.composer.setSize(w, h); if (this.bloom) this.bloom.resolution.set(w * this.Q.bloom, h * this.Q.bloom); }
+    const i = this.inner(); this.renderer.setPixelRatio(this.outer()); this.renderer.setSize(w, h, false); this.iw = Math.max(1, Math.floor(w * i)); this.ih = Math.max(1, Math.floor(h * i));
+    if (this.composer) { this.composer.setPixelRatio(i); this.composer.setSize(w, h); if (this.bloom) this.bloom.resolution.set(w * this.Q.bloom, h * this.Q.bloom); }
   }
   // dynamic resolution: drop the render scale when frames get slow, raise it again when there is headroom
   setScale(s) {
     // never below 1.25 device pixels per CSS pixel (or the full screen resolution if that is lower): under that phones show blocks
-    const full = Math.min(window.devicePixelRatio || 1, this.Q.pr), low = Math.max(0.6, Math.min(1, 1.25 / full)); s = Math.max(low, Math.min(1, s)); this.atFloor = s <= low + 0.01; if (Math.abs(s - (this.scale || 1)) < 0.01) return; this.scale = s;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.Q.pr) * s); this.resize(innerWidth, innerHeight);
+    const full = this.ratio(), low = Math.max(0.6, Math.min(1, (this.k() < 1 ? 1.0 : 1.25) / (full * this.k()))); s = Math.max(low, Math.min(1, s)); this.atFloor = s <= low + 0.01; if (Math.abs(s - (this.scale || 1)) < 0.01) return; this.scale = s;
+    this.resize(innerWidth, innerHeight);
   }
   setSpeed(v) { if (this.prep) this.prep.uniforms.speed.value = this.Q.grade ? v : 0; }
   render() {
-    if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera);
+    const r = this.renderer;
+    if (this.direct) r.render(this.scene, this.camera);
+    else {
+      let tex;
+      if (this.composer) { this.composer.render(); tex = this.composer.readBuffer.texture; }
+      else {
+        // 8-bit picture in display colours, the same as drawing straight to the canvas (the flag makes three.js apply tone mapping and sRGB here too)
+        if (!this.rt) { this.rt = new THREE.WebGLRenderTarget(4, 4, { samples: 4 }); this.rt.texture.colorSpace = THREE.SRGBColorSpace; this.rt.texture.internalFormat = 'RGBA8'; this.rt.isXRRenderTarget = true; }
+        if (this.rt.width !== this.iw || this.rt.height !== this.ih) this.rt.setSize(this.iw, this.ih);
+        r.setRenderTarget(this.rt); r.render(this.scene, this.camera); tex = this.rt.texture;
+      }
+      this.scaler.draw(r, tex, tex.image.width, tex.image.height, r.domElement.width, r.domElement.height, !this.composer);
+    }
     // safety net: if the post-processing chain outputs a black screen on this GPU, fall back to direct rendering
-    if (this.composer && this.checkN < 400 && (++this.checkN % 10 === 0)) {
+    if (!this.direct && this.checkN < 400 && (++this.checkN % 10 === 0)) {
       const gl = this.renderer.getContext(), px = new Uint8Array(4); let lit = 0;
       for (const [fx, fy] of [[0.5, 0.75], [0.25, 0.5], [0.75, 0.5], [0.5, 0.3]]) { gl.readPixels(Math.floor(gl.drawingBufferWidth * fx), Math.floor(gl.drawingBufferHeight * fy), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); if (px[0] + px[1] + px[2] > 6) lit++; }
       this.blackFrames = lit ? 0 : this.blackFrames + 1;
-      if (this.blackFrames >= 4) { this.fallback = true; this.setQuality('medium'); this.onFallback?.(); }
+      if (this.blackFrames >= 4) { this.fallback = true; if (!this.composer) this.direct = true; this.setQuality('medium'); this.onFallback?.(); }
     }
   }
 }
@@ -218,15 +240,36 @@ function facadeTexture() {
 }
 export const facadesReady = () => !!FAC.ready;
 export function facadeMaterial() {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }); m.userData.night = { value: 0 }; const atlas = signAtlas(), fac = facadeTexture();
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, metalness: 0.0 }); m.userData.night = { value: 0 }; m.userData.time = { value: 0 }; m.userData.room = { value: 100 }; const atlas = signAtlas(), fac = facadeTexture();
   m.onBeforeCompile = sh => {
-    sh.uniforms.uNight = m.userData.night; sh.uniforms.uSigns = { value: atlas }; sh.uniforms.uFac = fac;
-    sh.vertexShader = 'attribute vec4 aStyle; varying vec4 vStyle; varying vec4 vUW; varying vec3 vFN; varying float vTop;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+    sh.uniforms.uNight = m.userData.night; sh.uniforms.uT = m.userData.time; sh.uniforms.uRoom = m.userData.room; sh.uniforms.uSigns = { value: atlas }; sh.uniforms.uFac = fac;
+    sh.vertexShader = 'attribute vec4 aStyle; varying vec3 vVD; varying vec4 vStyle; varying vec4 vUW; varying vec3 vFN; varying float vTop;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
       vec3 sc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)), lp = position * sc; vStyle = aStyle; vFN = normal; float base = instanceMatrix[3][1]; vTop = step(1.0, base);
-      if (abs(normal.x) > 0.5) vUW = vec4((normal.x > 0.0 ? -lp.z : lp.z) + sc.z * 0.5, lp.y, sc.z, sc.y); else vUW = vec4((normal.z > 0.0 ? lp.x : -lp.x) + sc.x * 0.5, lp.y, sc.x, sc.y);`);
-    sh.fragmentShader = `uniform float uNight; uniform sampler2D uSigns; uniform highp sampler2DArray uFac; varying vec4 vStyle; varying vec4 vUW; varying vec3 vFN; varying float vTop;
+      if (abs(normal.x) > 0.5) vUW = vec4((normal.x > 0.0 ? -lp.z : lp.z) + sc.z * 0.5, lp.y, sc.z, sc.y); else vUW = vec4((normal.z > 0.0 ? lp.x : -lp.x) + sc.x * 0.5, lp.y, sc.x, sc.y);
+      { vec3 ax = instanceMatrix[0].xyz / sc.x, az = instanceMatrix[2].xyz / sc.z, vd = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz - cameraPosition, T = abs(normal.x) > 0.5 ? (normal.x > 0.0 ? -az : az) : (normal.z > 0.0 ? ax : -ax); vVD = vec3(dot(vd, T), vd.y, -dot(vd, ax * normal.x + az * normal.z)); }`);
+    sh.fragmentShader = `uniform float uNight; uniform float uT; uniform float uRoom; varying vec3 vVD; uniform sampler2D uSigns; uniform highp sampler2DArray uFac; varying vec4 vStyle; varying vec4 vUW; varying vec3 vFN; varying float vTop;
 float h21(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.31 + p.y); }
-float gGlass, gFlat; vec2 gTilt; vec3 gLit;\n` + sh.fragmentShader
+float gGlass, gFlat; vec2 gTilt; vec3 gLit;
+// a room behind the glass: the view ray is followed to the walls, floor or ceiling, then furniture, a person and curtains stand at their own depth
+vec3 roomAt(vec2 p, vec2 s, float dep, vec3 d, vec2 id, float shop, out float tv){
+  float a = h21(id + 1.1), b = h21(id + 5.7), e = h21(id + 9.3), g = h21(id + 13.9); vec3 iv = 1.0 / max(abs(d), vec3(1e-3));
+  float tx = (d.x > 0.0 ? s.x - p.x : p.x) * iv.x, ty = (d.y > 0.0 ? s.y - p.y : p.y) * iv.y, tz = dep * iv.z, tm = min(tx, min(ty, tz)); vec3 h = vec3(p, 0.0) + d * tm;
+  vec3 wall = mix(mix(vec3(0.80, 0.72, 0.60), vec3(0.62, 0.70, 0.68), step(0.5, a)), vec3(0.78, 0.76, 0.74), step(0.72, b)), c; tv = 0.0;
+  if (tm == tz) { c = wall; vec2 q = h.xy - vec2(s.x * (0.25 + 0.5 * e), 1.75);
+    if (shop > 0.5) { float sh = fract(h.y / 0.55); c = h.y < 2.5 ? mix(vec3(0.30, 0.26, 0.22), 0.35 + 0.6 * vec3(h21(floor(vec2(h.x * 5.0, h.y / 0.55)) + id), h21(floor(vec2(h.x * 5.0, h.y / 0.55)) + id + 3.0), h21(floor(vec2(h.x * 5.0, h.y / 0.55)) + id + 6.0)), step(0.16, sh) * step(sh, 0.82)) : wall; }
+    else if (g > 0.45) { vec2 k = abs(q) - vec2(0.55, 0.36); if (max(k.x, k.y) < 0.0) c = max(k.x, k.y) > -0.05 ? vec3(0.22, 0.17, 0.12) : mix(vec3(0.25, 0.42, 0.50), vec3(0.72, 0.42, 0.24), fract(a * 7.0 + q.y)); }
+    else { vec2 k = abs(q + vec2(0.0, 0.05)) - vec2(0.62, 0.38); tv = step(max(k.x, k.y), 0.0); c = mix(c, vec3(0.03), tv); } }
+  else if (tm == ty) { if (d.y > 0.0) { float r = length(h.xz - vec2(s.x, dep) * 0.5); c = vec3(0.86) + vec3(1.6, 1.35, 1.0) * smoothstep(0.34, 0.24, r) + 0.35 * smoothstep(1.6, 0.2, r); } else c = mix(vec3(0.42, 0.29, 0.18), vec3(0.50, 0.46, 0.42), step(0.55, e)) * (0.85 + 0.2 * step(0.5, fract(h.x * 3.3))); }
+  else c = wall * 0.82;
+  c *= 1.0 - 0.38 * h.z / dep;
+  float t1 = 0.68 * dep * iv.z; if (t1 < tm) { vec2 q = p + d.xy * t1; float x = abs(q.x - s.x * (0.3 + 0.4 * b)), w = 0.75 + 0.5 * a; vec3 f = mix(vec3(0.36, 0.20, 0.15), vec3(0.24, 0.32, 0.38), a) * (0.8 + 0.4 * e);
+    if (x < w && q.y < (x > w - 0.16 ? 0.66 : 0.88)) { c = f * (q.y > 0.46 ? 1.0 : 0.72); tv = 0.0; } if (e > 0.55) { vec2 k = q - vec2(s.x * (b > 0.5 ? 0.14 : 0.86), 1.1); if (length(k * vec2(1.0, 0.75)) < 0.34 && k.y > -0.4) c = vec3(0.10, 0.27, 0.10) * (0.7 + 0.6 * h21(floor(k * 14.0))); else if (abs(k.x) < 0.13 && q.y < 0.72 && q.y > 0.4) c = vec3(0.62, 0.35, 0.22); } }
+  if (h21(id + 21.0) > (shop > 0.5 ? 0.35 : 0.66)) { float t2 = 0.42 * dep * iv.z; if (t2 < tm) { vec2 q = p + d.xy * t2; float ph = uT * (0.10 + 0.12 * a) + g * 40.0, mv = sin(ph) * 0.62 + sin(ph * 0.37 + a) * 0.38; q.x -= s.x * (0.5 + 0.30 * mv); float st = abs(sin(uT * 3.2 + g * 9.0)) * min(1.0, abs(cos(ph)) * 1.4);
+    float bd = abs(q.x) - (q.y > 0.82 ? 0.21 - 0.05 * smoothstep(1.25, 1.5, q.y) : 0.16); bool leg = q.y < 0.82 && abs(q.x) < 0.035 + 0.05 * st * (0.82 - q.y);
+    if (length(q - vec2(0.0, 1.64)) < 0.125) c = q.y > 1.67 ? vec3(0.07, 0.05, 0.04) : vec3(0.72, 0.50, 0.38); else if (bd < 0.0 && q.y < 1.48 && q.y > 0.0 && !leg) c = q.y > 0.82 ? mix(vec3(0.60, 0.16, 0.14), vec3(0.16, 0.30, 0.52), step(0.5, b)) * (0.7 + 0.8 * e) : vec3(0.10, 0.11, 0.15); if (bd < 0.0) tv = 0.0; } }
+  if (shop < 0.5 && g < 0.82) { float cw = s.x * (0.12 + 0.20 * a), x = p.x + d.x * 0.12 * iv.z, xe = min(x, s.x - x); if (xe < cw) { c = mix(vec3(0.84, 0.80, 0.72), mix(vec3(0.55, 0.32, 0.26), vec3(0.34, 0.44, 0.42), step(0.5, b)), step(0.55, e)) * (0.74 + 0.22 * sin(x * 38.0)); tv = 0.0; } }
+  return c;
+}\n` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         gGlass = 0.0; gFlat = 0.0; gTilt = vec2(0.0); gLit = vec3(0.0); float seed = floor(vStyle.x * 32.0 + 0.5) / 32.0, K = floor(vStyle.y + 0.5), u = vUW.x, y = vUW.y, W = vUW.z, H = vUW.w;
         vec2 dUx = dFdx(vUW.xy), dUy = dFdy(vUW.xy);
@@ -252,8 +295,12 @@ float gGlass, gFlat; vec2 gTilt; vec3 gLit;\n` + sh.fragmentShader
           if (L == 16.0 || L == 17.0) { vec2 su = vec2((fract(q.x) - 0.075) / 0.85, (y - 3.18) / 0.58); if (all(greaterThan(su, vec2(0.0))) && all(lessThan(su, vec2(1.0))) && rh > 0.12) { float id = floor(h21(vec2(cell.x + 3.0, seed)) * 24.0); vec2 k = vec2(0.85, 0.58) , r = vec2(4.0, 6.0); vec3 s = textureGrad(uSigns, (vec2(mod(id, 4.0), 5.0 - floor(id / 4.0)) + clamp(su, 0.03, 0.97)) / r, vec2(gx.x / 0.85, dUx.y / 0.58) / r, vec2(gy.x / 0.85, dUy.y / 0.58) / r).rgb; c = s; gLit += s * uNight * 1.1; } }
           c *= mix(0.72, 1.0, smoothstep(0.0, 3.0, y + vTop * 9.0)) * (1.0 - 0.22 * smoothstep(top - 0.9, top, y));
           diffuseColor.rgb = c; gGlass = glass; gFlat = flush * (gnd ? 0.0 : 1.0); gTilt = (vec2(h21(cell + seed + 1.3), h21(cell + seed + 7.9)) - 0.5) * 0.035 * aa * glass;
-          float on = gnd ? step(0.15, rh) * (L == 20.0 ? 0.5 : 1.0) : mix(0.30, step(0.64, h21(cell * 1.37 + seed * 7.1)), aa) * (1.0 - 0.45 * flush); vec3 lc = mix(vec3(1.0, 0.72, 0.42), vec3(0.86, 0.92, 1.0), step(0.72, h21(cell + 3.3)) * aa);
-          gLit += lc * glass * on * uNight * (0.16 + t.rgb * 1.5) * (gnd ? 1.5 : 1.0);
+          float on = gnd ? step(0.15, rh) * (L == 20.0 ? 0.5 : 1.0) : mix(0.30, step(0.64, fract(h21(cell * 1.37 + seed * 7.1) + 0.29 * step(0.6, h21(cell + seed + 4.4)) * floor(uT / 34.0 + h21(cell + 8.2) * 5.0))), aa) * (1.0 - 0.45 * flush); vec3 lc = mix(vec3(1.0, 0.72, 0.42), vec3(0.86, 0.92, 1.0), step(0.72, h21(cell + 3.3)) * aa);
+          vec3 inn = 0.16 + t.rgb * 1.5; float rm = glass * aa * (1.0 - smoothstep(uRoom * 0.55, uRoom, length(vVD)));
+          if (rm > 0.01 && vVD.z > 0.0) { float tv, sh = gnd && L < 18.5 ? 1.0 : 0.0; vec3 r = roomAt(fract(q) * vec2(bw, fh), vec2(bw, fh), sh > 0.5 ? 6.5 : 4.2, normalize(vVD), cell + seed * 5.0, sh, tv);
+            inn = mix(inn, r * r * 1.15 + r * 0.10, rm); diffuseColor.rgb = mix(c, r * mix(0.62, 0.05, uNight), rm * (gnd ? 0.85 : 0.72)); float fl = 0.6 + 0.4 * sin(uT * 7.0 + rh * 30.0) * sin(uT * 2.3 + rh * 9.0);
+            gLit += rm * (tv * vec3(0.16, 0.27, 0.48) * fl * mix(0.25, 1.0, uNight) + (1.0 - on) * step(0.80, h21(cell + seed + 13.9 + 0.7)) * uNight * vec3(0.05, 0.085, 0.17) * r * fl); }
+          gLit += lc * glass * on * uNight * inn * (gnd ? 1.5 : 1.0);
         }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.07, gGlass);')
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n if (!(dot(gl_FragColor.rgb, vec3(1.0)) < 1.0e4)) gl_FragColor = vec4(diffuse * 0.3, 1.0);')   // slivers seen edge-on give broken numbers

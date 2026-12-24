@@ -68,7 +68,7 @@ export function weatherize(m) {
           normal = normalize(mix(normal, normalize(abs(det) * normal - sign(det) * (dFdx(h) * r1 + dFdy(h) * r2) * 0.8), fadeN));
         }
         if (uWet > 0.001) {
-          float pud = smoothstep(0.56, 0.70, wxN(vWx.xz * 0.35) * 0.7 + wxN(vWx.xz * 1.7) * 0.3) * up * low * uWet * (1.0 - grass) * (1.0 - 0.8 * smoothstep(25.0, 120.0, length(vViewPosition)));
+          float pud = smoothstep(0.54, 0.80, wxN(vWx.xz * 0.35) * 0.7 + wxN(vWx.xz * 1.7) * 0.3) * up * low * uWet * (1.0 - grass) * (1.0 - 0.8 * smoothstep(25.0, 120.0, length(vViewPosition)));
           diffuseColor.rgb *= mix(1.0, 0.62, uWet * max(up, 0.35)); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.6, pud);
           roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.34), up * low * uWet * (1.0 - grass)); roughnessFactor = mix(roughnessFactor, 0.05, pud);
           normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), pud));
