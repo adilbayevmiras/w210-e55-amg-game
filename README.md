@@ -2,7 +2,7 @@
 
 ![Qala Drive](og.jpg)
 
-**Играть: https://adilbayevmiras.github.io/w210-e55-amg-game/**
+**Играть: https://qaladrive.github.io/**
 
 **Qala Drive** — браузерная игра на three.js: восемь машин — **BMW X7 M60i**, **Mercedes-Benz E55 AMG (W210)**, **Mercedes-AMG GT3 Evo (Red Bull)**, **Lamborghini Huracán EVO Spyder**, **Mercedes-Maybach S 580**, **Toyota Land Cruiser 300**, **Toyota Camry V80** и **Hyundai Tucson** — с собственной физикой, картой Астаны по данным OpenStreetMap, ночным режимом, дрифтом, гаражом тюнинга и ботом-соперником. Работает на телефоне и на компьютере.
 
@@ -46,7 +46,7 @@
 
 ## Играть
 
-**https://adilbayevmiras.github.io/w210-e55-amg-game/** — прямо в браузере, на телефоне и на компьютере. На телефоне игра сама включает лёгкую графику «Телефон» и подстраивает разрешение под скорость устройства.
+**https://qaladrive.github.io/** — прямо в браузере, на телефоне и на компьютере. На телефоне игра сама включает лёгкую графику «Телефон» и подстраивает разрешение под скорость устройства.
 
 ## Как запустить у себя
 

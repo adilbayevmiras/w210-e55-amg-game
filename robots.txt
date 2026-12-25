@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 Disallow: /admin.html
-Sitemap: https://adilbayevmiras.github.io/w210-e55-amg-game/sitemap.xml
+Sitemap: https://qaladrive.github.io/sitemap.xml
