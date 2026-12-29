@@ -22,7 +22,8 @@ import { Net, SEND_HZ } from './net.js';
 import { Smoke } from './smoke.js';
 import { ExhaustFx } from './exhaustfx.js';
 import { Bot } from './bot.js';
-import { LOD, setLite } from './lod.js';
+import { LOD, setLite, prepLite } from './lod.js';
+const liteErr = () => gfx.q === 'low' ? 0.0022 : 0.0014;
 import { Graphics, QUALITY, cloudDome } from './gfx.js';
 import { UPSCALE } from './upscale.js';
 import { AstanaTrack } from './astana/city.js';
@@ -52,7 +53,7 @@ renderer.info.autoReset = false; installMultiDraw(renderer); renderer.debug.chec
 const autoQuality = () => {
   const touch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1, small = Math.min(screen.width, screen.height) < 820;
   const cores = navigator.hardwareConcurrency || 4, mem = navigator.deviceMemory || 4;
-  if (touch && small) return cores >= 8 && mem >= 6 ? 'medium' : 'low';
+  if (touch && small) return /iPhone|iPad|Macintosh/.test(navigator.userAgent) ? (devicePixelRatio >= 3 ? 'medium' : 'low') : cores >= 8 && mem >= 6 ? 'medium' : 'low';   // iPhones do not tell their memory; those with a 3x screen are strong enough
   if (touch || cores <= 4) return 'medium';
   // a graphics chip built into an ordinary laptop processor gets the middle preset
   try { const gl = renderer.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'), n = String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); if (/intel|uhd|iris|mali|adreno|powervr|radeon\(tm\) graphics|vega|swiftshader|llvmpipe|basic render/i.test(n) && !/arc|rx |radeon pro/i.test(n)) return 'medium'; } catch (e) { /* not told */ }
@@ -60,7 +61,7 @@ const autoQuality = () => {
 };
 const gfx = new Graphics(renderer, scene, camera, QUALITY[store.get('quality', '')] ? store.get('quality', '') : autoQuality());
 const PACE = { cap: store.get('fps', 60) === 30 ? 30 : 60, hz: 60, k: 0, prev: 0, s: [], drawn: 0 };
-gfx.eco = store.get('fps', 60) === 30; gfx.up = store.get('up', '') in UPSCALE ? store.get('up', '') : matchMedia('(pointer: coarse)').matches ? 'balance' : 'quality'; scene.add(gfx.sky); let dayEnv = gfx.bakeEnv();
+gfx.eco = store.get('fps', 60) === 30; gfx.up = store.get('up', '') in UPSCALE ? store.get('up', '') : 'quality'; scene.add(gfx.sky); let dayEnv = gfx.bakeEnv();
 const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
 const cubeCam = new THREE.CubeCamera(0.5, 1800, cubeRT); scene.add(cubeCam); let cubeN = 0, cubeFace = 0, cubeIdle = 0, cubeDone = false;
 // live reflections of the street on the paint, glass and chrome (high / ultra): a cube map around the player's car, refreshed every few frames
@@ -191,7 +192,7 @@ const CARS = {
 };
 for (const [id, mt] of Object.entries(META)) if (SPECS[id]) SPECS[id].cgx = mt.cgx;   // CG offset from the model origin, measured in the Blender rig
 // ---------- garage ----------
-if (!window.QALA_PRIVATE && !/[?&]w220/.test(location.search)) delete CARS.w220;   // the W220 body is only in the private build until its model licence is settled
+   // the W220 body is only in the private build until its model licence is settled
 const rimsOf = id => id === 'w210' ? RIMS : id === 'm5e39' ? RIMS_M5 : id === 'w220' ? RIMS_S500 : null;
 const PRESETS_BY_CAR = {
   w210: {
@@ -356,6 +357,7 @@ function setupSession(mapId = GAME.mapId, mode = GAME.mode, paint = GAME.paint) 
   { const c = GAME.player.car; camPos.set(c.x - Math.cos(c.yaw) * 6.2, 2.0, -(c.y - Math.sin(c.yaw) * 6.2)); }
   $('toast').hidden = true; toastT = 0;
   updatePanels(); updateButtons();
+  if (gfx.q === 'low' || gfx.q === 'medium') prepLite(GAME.player.vis, liteErr());
   if (fresh && !GAME.noDraw) gfx.prepare();
 }
 
@@ -601,7 +603,7 @@ function weatherLight() {
   else if (w === 'snow') { F.color.set(0x141a26); hemi.intensity = 0.11; }
   if (dull) { F.near = Math.min(F.near, w === 'snow' ? 40 : 90); F.far = Math.min(F.far, w === 'snow' ? 750 : 1500); stars.visible = false; }
 }
-function applyLod() { blobM.opacity = gfx.Q.shadow ? 0.45 : 0.72; if (GAME.track) GAME.track.lodK = (gfx.q === 'low' ? 0.7 : 1) * (GAME.dyn?.lod ?? 1); LOD.px = ({ ultra: 0.6, high: 0.9, medium: 1.2, low: 1.6 }[gfx.q] || 1) / (GAME.dyn?.lod ?? 1); GAME.track && (GAME.track.nearTrees = { ultra: 170, high: 130, medium: 70, low: 38 }[gfx.q] || 130, GAME.track.lq = null); LOD.cut = { ultra: 420, high: 420, medium: 260, low: 150 }[gfx.q] || 420; }
+function applyLod() { blobM.opacity = gfx.Q.shadow ? 0.45 : 0.72; if (GAME.track) GAME.track.lodK = (gfx.q === 'low' ? 0.85 : 1) * (GAME.dyn?.lod ?? 1); LOD.px = ({ ultra: 0.6, high: 0.9, medium: 1.1, low: 1.3 }[gfx.q] || 1) / (GAME.dyn?.lod ?? 1); GAME.track && (GAME.track.nearTrees = { ultra: 170, high: 130, medium: 80, low: 60 }[gfx.q] || 130, GAME.track.lq = null); LOD.cut = { ultra: 420, high: 420, medium: 340, low: 240 }[gfx.q] || 420; }
 function applyView() {
   const v = GAME.track.view; ground.visible = !GAME.track.ownGround; const vd = { ultra: 9000, high: 7000, medium: 4000, low: 2400 }[gfx.q] || 7000; applyLod(); GAME.viewFar = v ? Math.min(v.far, vd + 1000) : 3000; GAME.track.viewDist = vd; if (GAME.track.facade) GAME.track.facade.userData.room.value = { ultra: 170, high: 120, medium: 85, low: 45 }[gfx.q] || 85;
   sky.scale.setScalar(v ? 4 : 1); stars.scale.setScalar(v ? 4 : 1);
@@ -960,7 +962,7 @@ function frame(now) {
   audio.update(car.misfire > 0 ? car.rpm * (1 + (Math.random() - 0.5) * 0.10 * car.misfire) * (Math.sin(GAME.simT * car.rpm / 9.55 / 4) > 0.6 ? 1 - 0.12 * car.misfire : 1) : car.rpm, P.ctl.thr * (car.misfire > 0 && Math.random() < 0.3 ? 0.2 : 1), car.speed, GAME.started && !GAME.paused && car.speed > 3 && car.surfaceMu[0] > 0.9 ? Math.max(0, Math.min(1, (maxSlip - (car.vx < -0.5 ? 0.45 : 0.14)) * 4)) : 0, { health: car.engK, misfire: car.misfire, grass: car.surfaceMu[0] < 0.9 && car.speed > 0.5 && weather.id !== 'snow', snow: weather.id === 'snow', spin: Math.abs(car.w[2] * car.spec.rr - car.vx), shift: car.shiftT > 0, reverse: car.reverse, flat: car.flat.some(Boolean) });
   P.vis.outside = !CAMS[GAME.cam].rigid; LOD.h = gfx.ih || renderer.domElement.height; LOD.far = scene.fog.far * 1.03;
   // on phones and weak computers the car seen from behind is a joined copy; the real one comes back for the cabin, open doors, the wash and close looks
-  { const v = P.vis, D = v.dmg?.state, whole = !D || !(D.front || D.rear || D.left || D.right); setLite(v, (gfx.q === 'low' || gfx.q === 'medium') && GAME.started && !GAME.paused && v.outside && !washM.on && !GAME.hoodView && whole && v.doorA < 0.01 && v.trunkA < 0.01 && !(v.hoodA > 0.01) && !v.doors && !v.trunk && !v.hood && car.speed > 1.2 || (v.lite?.on && car.speed > 0.1 && whole && v.outside && !washM.on), gfx.q === 'low' ? 0.022 : 0.013); }
+  { const v = P.vis, D = v.dmg?.state, whole = !D || !(D.front || D.rear || D.left || D.right); setLite(v, (gfx.q === 'low' || gfx.q === 'medium') && GAME.started && !GAME.paused && v.outside && !washM.on && !GAME.hoodView && whole && v.doorA < 0.01 && v.trunkA < 0.01 && !(v.hoodA > 0.01) && !v.doors && !v.trunk && !v.hood && car.speed > 1.2 || (v.lite?.on && car.speed > 0.1 && whole && v.outside && !washM.on), liteErr()); }
   updateCamera(dt, now / 1000);
   if (washM.on) { washM.keys = input; if (!GAME.look) washM.camera(camera, car, dt); washM.update(dt, camera, audio); }
   else if (tr.washSt) { const inB = tr.washSt.bayOf(car) >= 0; if (!inB) GAME.washSkip = false; $('washgo').hidden = !(inB && car.speed < 0.6 && !GAME.washSkip); }
@@ -978,7 +980,7 @@ function frame(now) {
   { const D = GAME.dyn = GAME.dyn || { t: 0, n: 0, acc: 0, lod: 1, good: 0, warm: 0, slow: 0 }; const fdt = Math.min(0.25, raw || 0.016); D.warm += fdt; if (restT(now) > 3.9) { D.acc = D.n = 0; D.warm = 2; } if (D.warm > 3) { D.acc += fdt; D.n++; }
     if (D.acc > 1.6 && !GAME.manual && GAME.started && !GAME.paused) { const T = Math.max(PACE.cap, PACE.hz / Math.max(1, Math.floor((PACE.hz + 4) / PACE.cap))) / 60; const fps = D.n / D.acc; D.acc = 0; D.n = 0; GAME.fps = Math.round(fps);
       const room = 1000 / (60 * T), hot = gfx.gpu > room * 0.6, cool = !gfx.gpu || gfx.gpu < room * 0.38;   // the chip should rest about half of the time: that is what keeps the laptop and the phone cool
-      if (fps < 48 * T || hot) { D.good = 0; if (!gfx.atFloor) gfx.setScale((gfx.scale || 1) - (fps < 32 * T ? 0.14 : 0.07)); else if ((fps < 44 * T || gfx.gpu > room * 0.75) && D.lod > 0.45) { D.lod -= 0.15; applyLod(); } else if (fps < 42 * T && ++D.slow >= 2 && !store.get('quality', '') && gfx.q !== 'low') { D.slow = 0; gfx.setQuality(gfx.q === 'high' || gfx.q === 'ultra' ? 'medium' : 'low'); applyShadowQuality(); resize(); D.lod = 1; D.warm = 0; applyView(); toast('Графика проще: так плавнее'); } else if (fps < 42 * T && PACE.cap === 60 && D.slow >= 3) { PACE.cap = 30; D.slow = 0; toast('Включил ровные 30 кадров: устройству тяжело'); } }
+      if (fps < 48 * T || hot) { D.good = 0; if (!gfx.atFloor) gfx.setScale((gfx.scale || 1) - (fps < 32 * T ? 0.14 : 0.07)); else if ((fps < 44 * T || gfx.gpu > room * 0.75) && D.lod > 0.7) { D.lod -= 0.15; applyLod(); } else if (fps < 42 * T && ++D.slow >= 2 && !store.get('quality', '') && gfx.q !== 'low') { D.slow = 0; gfx.setQuality(gfx.q === 'high' || gfx.q === 'ultra' ? 'medium' : 'low'); applyShadowQuality(); resize(); D.lod = 1; D.warm = 0; applyView(); toast('Графика проще: так плавнее'); } else if (fps < 42 * T && PACE.cap === 60 && D.slow >= 3) { PACE.cap = 30; D.slow = 0; toast('Включил ровные 30 кадров: устройству тяжело'); } }
       else if (fps > 56 * T && cool && ++D.good >= 2) { D.good = 0; D.slow = 0; if (D.lod < 1) { D.lod = Math.min(1, D.lod + 0.1); applyLod(); } else gfx.setScale((gfx.scale || 1) + 0.06); } } }
 }
 
@@ -1076,7 +1078,7 @@ function mpAddRemote(p) {
   loadModel(p.car).then(model => {
     if (mp.remotes.get(p.id) !== r) return;
     const spec = CARS[p.car].spec;
-    r.vis = new CarVisual(scene, model, { paint: paintsOf(p.car)[(p.paint | 0) % 5].hex, beam: false, smoke: null, spec }); addBlob(r.vis); if (p.rim && RIMS.some(q => q.id === p.rim)) r.vis.setRims(p.rim); setLite(r.vis, true, gfx.q === 'low' ? 0.035 : 0.02);
+    r.vis = new CarVisual(scene, model, { paint: paintsOf(p.car)[(p.paint | 0) % 5].hex, beam: false, smoke: null, spec }); addBlob(r.vis); if (p.rim && RIMS.some(q => q.id === p.rim)) r.vis.setRims(p.rim); setLite(r.vis, true, gfx.q === 'low' ? 0.005 : 0.003);
     r.ghost = { x: 0, y: 0, yaw: 0, flat: [0, 0, 0, 0], strut: [0, 0, 0, 0], vx: 0, vy: 0, ax: 0, ay: 0, steer: 0, wang: [0, 0, 0, 0], rpm: 900, speed: 0, reverse: false, gear: 1, spec, env: weather.env, misfire: 0, odo: 0, esp: true, depth: [0, 0, 0, 0],
       surfaceMu: [0, 0, 0, 0], w: [0, 0, 0, 0], alpha: [0, 0, 0, 0], kap: [0, 0, 0, 0], fz: [0, 0, 0, 0] };
     r.vis.root.visible = false; mpLabel(r);

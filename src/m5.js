@@ -13,7 +13,7 @@ export const RIMS_S500 = [
 // what a wheel of each car is made of and which drawn wheel it can wear
 const WH = {
   m5e39: { list: RIMS_M5, R: 0.325, rf: 0.236, rim: /^(material|inner_rim|outer_rim|wheel_black)$/, drawn: 'base', geo: 'r15', half: [0.101, 0.101], tw: [0.1125, 0.1125], fl: 0.2285, inch: 16, k: 0.86, noCal: true, out: 0.012, col: 0xa4a8ac, drf: 0.215 },
-  w220: { list: RIMS_S500, R: 0.341, rf: 0.224, rim: /^(rim|chrome)$/, drawn: 'star5', geo: 'star5', half: [0.114, 0.124], tw: [0.1225, 0.1375], fl: 0.254, inch: 18, k: 1, noCal: false, out: 0.004, col: 0xb4b8bc, drf: 0.240 },
+  w220: { list: RIMS_S500, R: 0.341, rf: 0.224, rim: /^(rim|chrome)$/, drawn: 'star5', geo: 'star5', half: [0.114, 0.124], tw: [0.1225, 0.1375], fl: 0.254, inch: 18, k: 1, noCal: false, out: 0.004, col: 0x9fa4a9, drf: 0.240 },
 };
 const K = ['FL', 'FR', 'RL', 'RR'], isTyre = o => /^tire/.test(o.material.name || '');
 
@@ -24,6 +24,7 @@ function prepare(vis) {
     const spn = vis.parts[`Wheel_${k}_spin`], inv = new THREE.Matrix4().copy(spn.matrixWorld).invert(), list = []; spn.traverse(o => { if (o.isMesh) list.push(o); });
     for (const o of list) { const M = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), g = o.geometry.clone(), p = g.attributes.position, n = g.attributes.normal, P = new Float32Array(p.count * 3), N = new Float32Array(p.count * 3), v = new THREE.Vector3(), nm = new THREE.Matrix3().getNormalMatrix(M); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(M).toArray(P, i * 3); v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize().toArray(N, i * 3); } g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); o.geometry = g; spn.add(o); o.position.set(0, 0, 0); o.quaternion.identity(); o.scale.set(1, 1, 1); }
     W[k] = { spn, st: vis.parts[`Wheel_${k}_steer`], stock: list.filter(o => isTyre(o) || isRim(o)), brake: list.filter(o => !isTyre(o) && !isRim(o)), tyre: list.filter(isTyre), rf: C.rf, base: null };
+    if (vis.kind === 'w220') for (const o of W[k].stock) if (/^(rim|chrome)/.test(o.material.name || '')) { const m = o.material = o.material.clone(); m.color.setHex(0x9a9fa5); m.metalness = 0.72; m.roughness = 0.40; m.envMapIntensity = 0.9; }
     W[k].cal = []; W[k].st.traverse(o => { if (o.isMesh && /caliper/.test(o.material.name || '')) W[k].cal.push(o); });
   }
   return W;

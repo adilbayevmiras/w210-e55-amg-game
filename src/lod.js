@@ -2,6 +2,7 @@
 //  - clusterIndex: joins the corners that fall into one small cell. The points stay the same, only a shorter list of triangles is added.
 //  - liteCar: a car seen from outside, joined into a few pieces with the colours of its textures baked into the corners.
 import * as THREE from 'three';
+import { MeshoptSimplifier as MS } from 'meshoptimizer/simplifier';
 const V = new THREE.Vector3(), W = new THREE.Vector3();
 // what the city may leave out: detail in pixels, the picture height and where the haze hides everything
 export const LOD = { h: 480, px: 1.1, cut: 420, far: Infinity };
@@ -13,6 +14,17 @@ export function clusterIndex(pos, nor, idx, start, count, cell) {
   const cells = new Map(), end = start + count;
   for (let i = start; i < end; i += 3) { const a = of(idx[i]), b = of(idx[i + 1]), c = of(idx[i + 2]); const A = cells.get(a), B = cells.get(b), C = cells.get(c); if (A === B || B === C || A === C) continue; out.push(a, b, c); }
   return out;
+}
+
+// the good way (meshoptimizer, MIT): edges are folded one by one where the shape does not change by more than err metres, curves and shading stay.
+// where a page may not run WebAssembly, the cells above are used, fine enough not to be seen
+let ok = false; try { MS.ready.then(() => { ok = MS.supported; }, () => {}); } catch (e) { /* cells */ }
+export function reduce(pos, nor, idx, err, W = 2) {
+  if (!ok) return clusterIndex(pos, nor, idx, 0, idx.length, err * 2.2);
+  // only the corners in use go in: leftovers lying on the same spot would lock everything
+  const map = new Map(), use = [], I = new Uint32Array(idx.length); for (let i = 0; i < idx.length; i++) { let q = map.get(idx[i]); if (q === undefined) { q = use.length; map.set(idx[i], q); use.push(idx[i]); } I[i] = q; }
+  const n = use.length, P = new Float32Array(n * 3), N = new Float32Array(n * 3); use.forEach((j, i) => { P[i * 3] = pos.getX(j); P[i * 3 + 1] = pos.getY(j); P[i * 3 + 2] = pos.getZ(j); if (nor) { N[i * 3] = nor.getX(j); N[i * 3 + 1] = nor.getY(j); N[i * 3 + 2] = nor.getZ(j); } });
+  try { const J = MS.simplifyWithAttributes(I, P, 3, N, 3, [W * err, W * err, W * err], null, 0, err, ['ErrorAbsolute', 'Prune'])[0]; for (let i = 0; i < J.length; i++) J[i] = use[J[i]]; return J; } catch (e) { return clusterIndex(pos, nor, idx, 0, idx.length, err * 2.2); }
 }
 
 // ---------- cars ----------
@@ -42,9 +54,9 @@ function build(vis, cell) {
     if (!o.visible || stop.has(o) || o.userData.keep || /^(shell|blob)$/.test(o.name)) return; if (move.has(o)) own = o;
     if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.geometry.attributes.position) {
       const ms = [].concat(o.material), m = ms[0], g = o.geometry, n = g.index ? g.index.count : g.attributes.position.count;
-      const plain = ms.every(q => q.isMeshStandardMaterial && !q.transparent && !q.alphaTest && !live.has(q) && q.name !== 'Screen' && !q.map?.isCanvasTexture && !(q.emissiveIntensity > 0 && q.emissive.getHex())) && g.attributes.normal;
-      if (plain) { const k = own.uuid + (ms.some(q => q.side === THREE.DoubleSide) ? 1 : 0); (sets.get(k) || sets.set(k, { own, two: ms.some(q => q.side === THREE.DoubleSide), list: [] }).get(k)).list.push(o); hide.push(o); }
-      else if (ms.length === 1 && n > 900 && g.index) swap.push(o);
+      const plain = ms.every(q => q.isMeshStandardMaterial && !q.transparent && !q.alphaTest && !live.has(q) && q.name !== 'Screen' && !q.map?.isCanvasTexture && !(q.emissiveIntensity > 0 && q.emissive.getHex())) && g.attributes.normal, pic = n > 240 && ms.some(q => q.map);   // a picture on a part stays a picture: baked into the corners it turns to mush
+      if (plain && !pic) { const k = own.uuid + (ms.some(q => q.side === THREE.DoubleSide) ? 1 : 0) + (o.userData.own ? 'c' : ''); (sets.get(k) || sets.set(k, { own, in: !!o.userData.own, two: ms.some(q => q.side === THREE.DoubleSide), list: [] }).get(k)).list.push(o); hide.push(o); }
+      else if (ms.length === 1 && n > 900 && g.index && g.attributes.normal) swap.push(o);
     }
     for (const c of o.children) walk(c, own);
   };
@@ -67,17 +79,20 @@ function build(vis, cell) {
       }
     }
     const g = new THREE.BufferGeometry(), A = (n, a, s) => g.setAttribute(n, new THREE.Float32BufferAttribute(a, s)); A('position', pos, 3); A('normal', nor, 3); A('color', col, 3); A('aRM', rm, 2);
-    const sc = S.own.matrixWorld.getMaxScaleOnAxis(), J = clusterIndex(g.attributes.position, g.attributes.normal, idx, 0, idx.length, cell / sc); if (!J.length) continue;
+    { const seen = new Map(), r = x => Math.round(x * 20), to = new Uint32Array(base); for (let i = 0; i < base; i++) { const a = i * 3, k = Math.round(pos[a] * 2e4) + '_' + Math.round(pos[a + 1] * 2e4) + '_' + Math.round(pos[a + 2] * 2e4) + '_' + r(nor[a]) + '_' + r(nor[a + 1]) + '_' + r(nor[a + 2]) + '_' + r(col[a]) + '_' + r(col[a + 1]) + '_' + r(col[a + 2]); const q = seen.get(k); if (q === undefined) { seen.set(k, i); to[i] = i; } else to[i] = q; } for (let i = 0; i < idx.length; i++) idx[i] = to[idx[i]]; }   // corners that are the same are made one, else nothing can be folded
+    const sc = S.own.matrixWorld.getMaxScaleOnAxis(), J = Array.from(reduce(g.attributes.position, g.attributes.normal, idx, cell * (S.in ? 2.2 : 1) / sc, S.in ? 0.4 : 2))   /* cabin fittings seen through the glass need less */; if (!J.length) continue;
     // keep only the corners still in use
     const m2 = new Map(), keep = []; for (let i = 0; i < J.length; i++) { let q = m2.get(J[i]); if (q === undefined) { q = keep.length; m2.set(J[i], q); keep.push(J[i]); } J[i] = q; }
     for (const [k, a] of Object.entries(g.attributes)) { const s = a.itemSize, B = new Float32Array(keep.length * s); keep.forEach((j, i) => { for (let c = 0; c < s; c++) B[i * s + c] = a.array[j * s + c]; }); g.setAttribute(k, new THREE.BufferAttribute(B, s)); }
     g.setIndex(keep.length > 65535 ? new THREE.Uint32BufferAttribute(J, 1) : new THREE.Uint16BufferAttribute(J, 1)); g.computeBoundingSphere();
     const q = new THREE.Mesh(g, REST[S.two ? 1 : 0]); q.name = 'lite'; q.userData.keep = true; q.userData.nodent = true; q.receiveShadow = true; q.raycast = () => {}; S.own.add(q); add.push(q);
   }
-  const sw = []; for (const o of swap) { const g = o.geometry, J = clusterIndex(g.attributes.position, g.attributes.normal, g.index.array, 0, g.index.count, cell / o.matrixWorld.getMaxScaleOnAxis()); if (J.length > g.index.count * 0.8) continue; const h = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) h.setAttribute(k, a); h.setIndex(g.attributes.position.count > 65535 ? new THREE.Uint32BufferAttribute(J, 1) : new THREE.Uint16BufferAttribute(J, 1)); h.boundingSphere = g.boundingSphere; h.boundingBox = g.boundingBox; sw.push({ o, full: g, lite: h }); }
+  const sw = []; for (const o of swap) { const g = o.geometry, J = Array.from(reduce(g.attributes.position, g.attributes.normal, g.index.array, cell * 0.6 / o.matrixWorld.getMaxScaleOnAxis(), 9)); if (J.length > g.index.count * 0.8) continue; const h = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) h.setAttribute(k, a); h.setIndex(g.attributes.position.count > 65535 ? new THREE.Uint32BufferAttribute(J, 1) : new THREE.Uint16BufferAttribute(J, 1)); h.boundingSphere = g.boundingSphere; h.boundingBox = g.boundingBox; sw.push({ o, full: g, lite: h }); }
   return { hide, add, sw, on: false, rim: vis.rimId };
 }
-export function setLite(vis, on, cell = 0.011) {
+// made ahead of the drive, so that the first metres do not stutter
+export function prepLite(vis, cell) { if (vis.lite && vis.lite.cell === cell && vis.lite.rim === vis.rimId) return; const t = performance.now(); setLite(vis, true, cell); setLite(vis, false, cell); vis.lite.ms = performance.now() - t; }
+export function setLite(vis, on, cell = 0.002) {
   let L = vis.lite; if (L && (L.rim !== vis.rimId || (on && L.cell !== cell))) { apply(L, false); for (const q of L.add) { q.removeFromParent(); q.geometry.dispose(); } L = vis.lite = null; }
   if (!L) { if (!on) return; L = vis.lite = build(vis, cell); L.cell = cell; } if (L.on !== on) apply(L, on);
 }

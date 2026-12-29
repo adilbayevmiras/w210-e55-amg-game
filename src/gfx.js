@@ -12,7 +12,7 @@ export const QUALITY = {
   ultra: { label: 'Ультра', pr: 2.0, mp: 6, shadow: 4096, shadowBox: 70, bloom: 0.5, grade: true },
   high: { label: 'Высокая', pr: 1.5, mp: 4.5, shadow: 1536, shadowBox: 36, bloom: 0.5, grade: true },
   medium: { label: 'Средняя', pr: 2.0, mp: 3.5, shadow: 1024, shadowBox: 28, bloom: 0, grade: false },
-  low: { label: 'Телефон', pr: 2.0, mp: 2.5, shadow: 0, shadowBox: 20, bloom: 0, grade: false, low: true },   // phones: no shadows or post-processing, short draw distance, light LOD
+  low: { label: 'Телефон', pr: 2.0, mp: 3, shadow: 1024, shadowBox: 18, bloom: 0, grade: false, low: true },   // phones: a small shadow map around the car, no post-processing, shorter draw distance
 };
 
 // Film curve for every quality level. The stock one washes colours out towards white; this keeps the hue, warms the daylight a little
@@ -140,8 +140,8 @@ export class Graphics {
   }
   // dynamic resolution: drop the render scale when frames get slow, raise it again when there is headroom
   setScale(s) {
-    // never below 1.25 device pixels per CSS pixel (or the full screen resolution if that is lower): under that phones show blocks
-    const full = this.ratio(), low = Math.max(0.6, Math.min(1, (this.k() < 1 ? 1.0 : 1.25) / (full * this.k()))); s = Math.max(low, Math.min(1, s)); this.atFloor = s <= low + 0.01; if (Math.abs(s - (this.scale || 1)) < 0.01) return; this.scale = s;
+    // never below 1.35 (phones) or 1.25 device pixels per CSS pixel (or the full screen resolution if that is lower): under that phones show blocks
+    const full = this.ratio(), low = Math.max(0.6, Math.min(1, (matchMedia('(pointer: coarse)').matches ? 1.35 : this.k() < 1 ? 1.0 : 1.25) / (full * this.k()))); s = Math.max(low, Math.min(1, s)); this.atFloor = s <= low + 0.01; if (Math.abs(s - (this.scale || 1)) < 0.01) return; this.scale = s;
     this.resize(innerWidth, innerHeight);
   }
   setSpeed(v) { if (this.finish) this.finish.material.uniforms.speed.value = v; }

@@ -1,7 +1,3 @@
 node_modules/
 *.log
 .DS_Store
-car_w220.glb
-car-w220.js
-bay_w220.glb
-bay-w220.js

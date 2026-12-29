@@ -264,6 +264,18 @@ if total > budget:
         bpy.ops.object.shade_smooth_by_angle(angle=math.radians(cfg.get('smooth_deg', 40)), keep_sharp_edges=False)
     print('DECIMATE ratio', round(ratio, 3), '->', sum(tris(o) for o in meshes()))
 
+# panels whose authored normals are bent by the folded edges: weighted by face area instead, hard edges stay
+rw = cfg.get('reweight')
+if rw:
+    for o in meshes():
+        if not re.search(rw, o.name): continue
+        select_only(o)
+        bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.remove_doubles(threshold=0.00005); bpy.ops.object.mode_set(mode='OBJECT')
+        try: bpy.ops.mesh.customdata_custom_splitnormals_clear()
+        except Exception: pass
+        bpy.ops.object.shade_smooth_by_angle(angle=math.radians(cfg.get('reweight_deg', 32)), keep_sharp_edges=False)
+        m = o.modifiers.new('wn', 'WEIGHTED_NORMAL'); m.mode = 'FACE_AREA'; m.weight = 100; m.keep_sharp = True; bpy.ops.object.modifier_apply(modifier='wn')
+
 # ---- 7. material tags
 paint_r, glass_r, lens_r = rx('paint'), rx('glass'), rx('lens')
 for m in bpy.data.materials:

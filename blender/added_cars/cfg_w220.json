@@ -4,7 +4,7 @@
  "scale": 1.0,
  "cg_a": 1.462,
  "cg_h": 0.54,
- "budget": 285000,
+ "budget": 1000000000,
  "smooth_deg": 35,
  "drop": "^Material__",
  "tyre": "^tire",
@@ -67,5 +67,6 @@
    "match": "Object_(2240|2489)\\b",
    "role": "ind"
   }
- ]
+ ],
+ "reweight": "^Object_(2194|2379|2381|2367|2333|2180|2208|2174)\\b"
 }
