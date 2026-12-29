@@ -1,4 +1,6 @@
 // Live screens of the Land Cruiser 300, X7 and Camry: every maker's own layout, drawn from the car's state. Symbols and words are generic, the map is the game's own.
+import { drawW220 } from './s500.js';
+import { DIAL, angV, angR, needle, spot } from './m5.js';
 const F = '"Helvetica Neue", Arial, sans-serif', T = Math.PI / 180;
 const txt = (g, s, x, y, px, col = '#f2f5f8', w = 500, al = 'center') => { g.fillStyle = col; g.font = `${w} ${px}px ${F}`; g.textAlign = al; g.textBaseline = 'middle'; g.fillText(s, x, y); };
 const box = (g, x, y, w, h, r, col) => { g.fillStyle = col; g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); g.fill(); };
@@ -90,6 +92,27 @@ export const SCREENS = {
         txt(g, clock(), W * 0.94, H * 0.085, H * 0.075, '#fff', 600); txt(g, temp(st), W * 0.05, H * 0.085, H * 0.06, '#aeb9c4'); }
       t.needsUpdate = true;
     }
+  },
+  // W220: one wide dark glass with needles running along the scales, COMAND in the middle
+  w220(vis, car, st, dt) {
+    lag(vis, car, dt); const S = vis.screens, d = new Date(); vis.clT = (vis.clT || 0) + dt;
+    if (S.cluster) { drawW220(S.cluster.g, { kmh: vis.gV, rpm: vis.gR * 1000, trip: (car.odo / 1000) % 1000, odo: 214380 + car.odo / 1000, clock: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`, temp: st.temp ?? 20, gear: car.reverse ? 'R' : car.speed < 0.3 && !(st.thr > 0.02) ? 'P' : 'D', engT: vis.engT, fuel: vis.fuel, t: vis.clT, hold: !car.esp && !vis.air?.fault, air: vis.air, lift: vis.air?.lift, sport: vis.air?.sport, engine: st.engine, batt: car.misfire > 0, espOff: !car.esp, espBlink: (car.espActive || car.tcCut > 0.05) && vis.clT % 0.4 < 0.2, abs: car.absActive && car.speed > 1, door: vis.doorA > 0.05, boot: vis.trunkA > 0.05, hand: st.hand > 0.05, night: st.lights, high: st.high && st.lights, fog: st.fog, indL: blink(vis, 'L'), indR: blink(vis, 'R') }); S.cluster.t.needsUpdate = true; }
+    if (S.center && (vis.cT = (vis.cT || 0) + 1) % 4 === 1) { const { g, W, H, t } = S.center; if (car.reverse) rearView(g, vis, car, 0, 0, W, H); else { map(g, vis, 0, 0, W, H); g.fillStyle = '#123a86'; g.fillRect(0, 0, W, H * 0.13); g.fillRect(0, H * 0.87, W, H * 0.13); txt(g, clock(), W * 0.11, H * 0.068, H * 0.085, '#fff', 700); txt(g, 'COMAND', W * 0.5, H * 0.068, H * 0.075, '#cfe0ff', 700); txt(g, temp(st), W * 0.88, H * 0.068, H * 0.085, '#fff', 700); ['AUDIO', 'TEL', 'NAVI', 'SERVICE'].forEach((q, i) => txt(g, q, W * (0.13 + i * 0.247), H * 0.937, H * 0.07, i === 2 ? '#ffd24a' : '#cfe0ff', 700)); } t.needsUpdate = true; }
+  },
+  // E39 M5: four real needles, orange warm-up lights on the rev counter, the amber display under the dials, the 16:9 monitor of the time
+  m5e39(vis, car, st, dt) {
+    lag(vis, car, dt); const S = vis.screens;
+    if (S.cluster) {
+      const Q = S.cluster, { g, W, H, t } = Q; g.clearRect(0, 0, W, H); g.drawImage(Q.face, 0, 0); const cold = vis.engT < 80;
+      if (cold) { const [cx, cy] = spot(Q, DIAL.r[0], DIAL.r[1]), R = DIAL.r[2] * 5600, from = 4.0 + 3.0 * Math.max(0, Math.min(1, (vis.engT - 40) / 40)); g.fillStyle = '#ff8a1c'; for (let r = 4.5; r <= 7.01; r += 0.5) if (r >= from) { const a = angR(r); g.beginPath(); g.arc(cx + Math.cos(a) * R * 0.80, cy - Math.sin(a) * R * 0.80, R * 0.032, 0, 7); g.fill(); } }
+      const [vx, vy] = spot(Q, DIAL.v[0], DIAL.v[1]), [rx, ry] = spot(Q, DIAL.r[0], DIAL.r[1]), RR = DIAL.v[2] * 5600;
+      const on = []; if (st.engine) on.push(['eng', '#ffb21a']); if (!car.esp || car.espActive || car.tcCut > 0.05) on.push(['esp', '#ffb21a']); if (car.misfire > 0) on.push(['batt', '#ff3b2f']); if (st.hand > 0.05) on.push(['hand', '#ff3b2f']); on.forEach(([k, c], i) => sym(g, k, rx + (i - (on.length - 1) / 2) * RR * 0.28, ry + RR * 0.50, RR * 0.24, c));
+      const o2 = []; if (st.lights && !st.high) o2.push(['lo', '#35e06a']); if (st.high && st.lights) o2.push(['hi', '#4a8dff']); if (st.fog) o2.push(['fog', '#35e06a']); o2.forEach(([k, c], i) => sym(g, k, vx + (i - (o2.length - 1) / 2) * RR * 0.30, vy + RR * 0.64, RR * 0.22, c));
+      if (blink(vis, 'L')) sym(g, 'L', vx + RR * 0.0, vy - RR * 0.36, RR * 0.24, '#2be35a'); if (blink(vis, 'R')) sym(g, 'R', rx, ry + RR * 0.30, RR * 0.24, '#2be35a');
+      needle(g, Q, DIAL.v, angV(vis.gV), 0.90, RR * 0.024); needle(g, Q, DIAL.r, angR(vis.gR), 0.90, RR * 0.024); needle(g, Q, DIAL.f, (210 - 240 * vis.fuel) * T, 0.86, RR * 0.016); needle(g, Q, DIAL.t, (210 - 240 * Math.max(0, Math.min(1, (vis.engT - 40) / 96))) * T, 0.86, RR * 0.016); t.needsUpdate = true;
+    }
+    if (S.obc) { const { g, W, H, t } = S.obc, A = '#ff7a1c'; g.fillStyle = '#140603'; g.fillRect(0, 0, W, H); const px = H * 0.40, km = Math.floor(214380 + car.odo / 1000), warn = st.engine ? 'ПРОВЕРЬ ДВИГАТЕЛЬ' : vis.doorA > 0.05 ? 'ДВЕРЬ ОТКРЫТА' : vis.trunkA > 0.05 ? 'БАГАЖНИК ОТКРЫТ' : null; if (warn) txt(g, warn, W / 2, H * 0.28, px * 0.92, A, 700); else { txt(g, clock(), W * 0.17, H * 0.28, px, A, 700); txt(g, temp(st), W * 0.80, H * 0.28, px, A, 700); } txt(g, `${km} km`, W * 0.27, H * 0.74, px, A, 700); txt(g, ((car.odo / 1000) % 1000).toFixed(1), W * 0.80, H * 0.74, px, A, 700); t.needsUpdate = true; }
+    if (S.center && (vis.cT = (vis.cT || 0) + 1) % 4 === 1) { const { g, W, H, t } = S.center; if (car.reverse) rearView(g, vis, car, 0, 0, W, H); else { map(g, vis, 0, 0, W * 0.66, H); g.fillStyle = '#0b1a3a'; g.fillRect(W * 0.66, 0, W * 0.34, H); txt(g, clock(), W * 0.83, H * 0.14, H * 0.13, '#ffd27a', 700); txt(g, temp(st), W * 0.83, H * 0.32, H * 0.10, '#fff', 600); txt(g, 'РАСХОД', W * 0.83, H * 0.52, H * 0.065, '#8fb0e8', 600); txt(g, (car.speed > 3 ? 13.8 + 18 * (st.thr || 0) : 14.2).toFixed(1) + ' л', W * 0.83, H * 0.63, H * 0.10, '#fff', 600); txt(g, 'ОБОРОТЫ', W * 0.83, H * 0.79, H * 0.065, '#8fb0e8', 600); txt(g, String(Math.round(vis.gR * 100) * 10), W * 0.83, H * 0.90, H * 0.10, '#ffd27a', 700); } t.needsUpdate = true; }
   },
   // Tucson L: 10.25-inch display with two thin crescents, and the tall touch panel with map, player and climate
   tucson(vis, car, st, dt) {

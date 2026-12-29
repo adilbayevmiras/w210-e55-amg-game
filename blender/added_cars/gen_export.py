@@ -216,6 +216,8 @@ for rule in L_rules:
                 return f'{ir}_{side}' if ir in ('ind', 'mir') else ir
             if rule.get('inner_y') and abs(c[1]) < rule['inner_y'] and (rule.get('inner_zone') in (None, fr)):
                 return rule.get('inner_role', 'rev')
+            for bd in rule.get('bands', []):   # [role, z0, z1] on the face centre
+                if bd[1] <= c[2] < bd[2]: return f'{bd[0]}_{side}' if bd[0] in ('ind', 'mir') else bd[0]
             if rule.get('zmax') is not None and c[2] > rule['zmax'] and (rule.get('above_zone') in (None, fr)):
                 ab = rule.get('above', 'skip'); return f'{ab}_{side}' if ab in ('ind', 'mir') else ab
             if role in ('ind', 'mir'): return f'{role}_{side}'

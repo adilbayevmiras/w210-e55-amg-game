@@ -1,3 +1,4 @@
+import { RIMS_M5, RIMS_S500 } from './m5.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -178,12 +179,20 @@ const CARS = {
   x7: { spec: SPECS.x7, file: 'car-x7.js', glb: 'car_x7.glb', glob: '__CAR_X7', name: 'BMW X7 M60i', sub: 'V8 битурбо · 530 л.с. · xDrive',
     title: 'BMW X7 M60i xDrive (G07)', desc: '4.4 V8 твин-турбо · 530 л.с. · 750 Нм · Steptronic 8 · полный привод xDrive · 2,6 т · 0–100 за 4,7 с, 250 км/ч (ограничено) — по данным BMW.',
     credit: '3D-модель: «BMW X7», GT Cars: Hyperspeed (Sketchfab), CC BY 4.0 (изменена для игры)' },
+  w220: { spec: SPECS.w220, file: 'car-w220.js', glb: 'car_w220.glb', glob: '__CAR_W220', name: 'Mercedes S 500 W220', sub: 'V8 5.0 M113 · 306 л.с. · пневма',
+    title: 'Mercedes-Benz S 500 L (W220)', desc: '5.0 V8 M113 · 306 л.с. · 460 Нм · 5-ступенчатый автомат · задний привод · пневмоподвеска. 0–100 за 6,4 с, 250 км/ч (ограничено).',
+    credit: '3D-модель: «Mercedes-Benz S-Class 1979-2005», Mercedesiarz_2025 (Sketchfab), CC BY 4.0, изменена для игры' },
+  m5e39: { spec: SPECS.m5e39, file: 'car-m5e39.js', glb: 'car_m5e39.glb', glob: '__CAR_M5E39', name: 'BMW M5 E39', sub: 'V8 4.9 · 400 л.с. · механика 6',
+    title: 'BMW M5 (E39)', desc: '4.9 V8 S62 · 400 л.с. · 500 Нм · механика 6 · задний привод с блокировкой · 1,8 т · 0–100 за 5,3 с, 250 км/ч (ограничено). Физика сверена с замерами: 0–60 миль/ч 4,8 с, четверть мили 13,3 с.',
+    credit: '3D-модель: «2003 BMW M5 E39», OUTPISTON (Sketchfab), CC BY-NC-SA 4.0 (некоммерческое использование, изменена для игры)' },
   tucson: { spec: SPECS.tucson, file: 'car-tucson.js', glb: 'car_tucson.glb', glob: '__CAR_TUCSON', name: 'Tucson L 270T', sub: '1.5 T-GDi · 200 л.с. · DCT 7',
     title: 'Hyundai Tucson L 270T (NX4)', desc: 'Smartstream 1.5 T-GDi · 200 л.с. · 253 Нм · робот 7 DCT · передний привод · 0–100 около 8,9 с, около 200 км/ч.',
     credit: '3D-модель: «2022 Hyundai Tucson L 270T», Ddiaz Design (Sketchfab), CC BY-NC-SA 4.0 (некоммерческое использование, изменена для игры)' },
 };
 for (const [id, mt] of Object.entries(META)) if (SPECS[id]) SPECS[id].cgx = mt.cgx;   // CG offset from the model origin, measured in the Blender rig
 // ---------- garage ----------
+if (!window.QALA_PRIVATE && !/[?&]w220/.test(location.search)) delete CARS.w220;   // the W220 body is only in the private build until its model licence is settled
+const rimsOf = id => id === 'w210' ? RIMS : id === 'm5e39' ? RIMS_M5 : id === 'w220' ? RIMS_S500 : null;
 const PRESETS_BY_CAR = {
   w210: {
     drift: { power: 1.35, final: 3.27, lsd: 0.85, lock: 55, gripF: 1.05, gripR: 0.86, rollF: 0.66, hand: 2.2, espOff: true },
@@ -219,6 +228,16 @@ const PRESETS_BY_CAR = {
     drift: { power: 1.3, final: 3.3, lsd: 0.5, lock: 50, gripF: 1.1, gripR: 0.62, rollF: 0.5, hand: 2.5, espOff: true },
     grip: { power: 1.1, final: 3.1, lsd: 0.3, lock: 36, gripF: 1.1, gripR: 1.1, rollF: 0.6, hand: 1.0, espOff: false },
     drag: { power: 1.5, final: 3.4, lsd: 0.6, lock: 36, gripF: 1.15, gripR: 1.0, rollF: 0.6, hand: 1.0, espOff: false },
+  },
+  w220: {
+    drift: { power: 1.4, final: 3.27, lsd: 0.85, lock: 52, gripF: 1.05, gripR: 0.84, rollF: 0.65, hand: 2.2, espOff: true },
+    grip: { power: 1.15, final: 2.82, lsd: 0.3, lock: 36, gripF: 1.12, gripR: 1.12, rollF: 0.55, hand: 1.0, espOff: false },
+    drag: { power: 1.6, final: 3.07, lsd: 0.6, lock: 34, gripF: 1.0, gripR: 1.18, rollF: 0.57, hand: 1.0, espOff: false },
+  },
+  m5e39: {
+    drift: { power: 1.2, final: 3.62, lsd: 0.85, lock: 55, gripF: 1.05, gripR: 0.86, rollF: 0.65, hand: 2.2, espOff: true },
+    grip: { power: 1.1, final: 3.15, lsd: 0.4, lock: 34, gripF: 1.12, gripR: 1.12, rollF: 0.55, hand: 1.0, espOff: false },
+    drag: { power: 1.5, final: 3.45, lsd: 0.7, lock: 32, gripF: 1.0, gripR: 1.18, rollF: 0.57, hand: 1.0, espOff: false },
   },
   tucson: {
     drift: { power: 1.3, final: 4.8, lsd: 0.5, lock: 50, gripF: 1.1, gripR: 0.62, rollF: 0.5, hand: 2.5, espOff: true },
@@ -272,7 +291,7 @@ function makeTraffic() {
   if (GAME.track.city && k && (!net.active || net.pub)) GAME.traffic = new Traffic(GAME.track, scene, Math.round((gfx.q === 'low' ? 16 : gfx.q === 'medium' ? 24 : 34) * k));   // everyone in a room would see different cars, so not in multiplayer
 }
 // kerb stones: a thump per wheel, speed lost to the climb, the wheel tugs at the steering; hard enough and the tyre goes
-function tearStrut(e, i) { const c = e.car; if (c.strut[i] >= 1) return; c.strut[i] = 1; e.vis.kick?.(i, 2.2); c.r += (i % 2 ? -1 : 1) * 0.25 * Math.min(1, c.speed / 12); GAME.shake = Math.max(GAME.shake || 0, 1.4); audio.strut(); navigator.vibrate?.([60, 40, 120]); toast(`Вырвало ${['переднюю левую', 'переднюю правую', 'заднюю левую', 'заднюю правую'][i]} стойку! Машину тянет, езжай тихо. Почини в «Ремонт»`); }
+function tearStrut(e, i) { const c = e.car; if (c.strut[i] >= 1) return; if (e.vis.air) { if (e.vis.air.leak[i]) return; e.vis.air.leak[i] = 1; e.vis.kick?.(i, 2.2); GAME.shake = Math.max(GAME.shake || 0, 1.2); audio.strut(); toast(`Пробил ${['переднюю левую', 'переднюю правую', 'заднюю левую', 'заднюю правую'][i]} пневмостойку: угол садится. AIRMATIC, visit workshop. Почини в «Ремонт»`); return; } c.strut[i] = 1; e.vis.kick?.(i, 2.2); c.r += (i % 2 ? -1 : 1) * 0.25 * Math.min(1, c.speed / 12); GAME.shake = Math.max(GAME.shake || 0, 1.4); audio.strut(); navigator.vibrate?.([60, 40, 120]); toast(`Вырвало ${['переднюю левую', 'переднюю правую', 'заднюю левую', 'заднюю правую'][i]} стойку! Машину тянет, езжай тихо. Почини в «Ремонт»`); }
 function kerbs(e, dt) {
   const tr = GAME.track, car = e.car, W = car.spec.wpos, co = Math.cos(car.yaw), si = Math.sin(car.yaw); if (!tr.kerbAt || dt <= 0) return; const K = e.kerb = e.kerb || [null, null, null, null], V = worldVel(car), stones = 0.13;
   for (let i = 0; i < 4; i++) {
@@ -283,7 +302,7 @@ function kerbs(e, dt) {
     e.vis.kick?.(i, 0.35 + 1.25 * sev); if (e.isBot) continue; if (i < 2) e.steerCmd += (Math.random() - 0.5) * 0.10 * sev; GAME.shake = Math.max(GAME.shake || 0, 0.25 + 0.75 * sev); audio.kerb(0.25 + 0.75 * sev); GAME.kerbN = (GAME.kerbN || 0) + 1; navigator.vibrate?.(Math.round(12 + 30 * sev));
     if (GAME.mods.damage && e.vis.dmg && a > 7.5) { e.vis.dmg.pull = Math.max(-0.035, Math.min(0.035, e.vis.dmg.pull + (i % 2 ? -1 : 1) * 0.004 * (i < 2 ? 1 : 0))); if (a > 11.5 && !car.flat[i]) { car.flat[i] = 1; toast('Пробил колесо о бордюр. Почини в «Ремонт»'); } }
     if (GAME.mods.damage && car.strut[i] < 1 && a > 6) {   // the blow goes into the strut: joints wear step by step, and now and then a fast hit tears it out at once
-      const id = GAME.carId, tough = { lc300: 0.35, x7: 0.6, tucson: 0.8, w210: 0.9, camry: 1, maybach: 1, gt3: 1.5, huracan: 1.4 }[id] || 1; car.strut[i] = Math.min(0.95, car.strut[i] + (a - 5) * 0.035 * tough);
+      const id = GAME.carId, tough = { lc300: 0.35, x7: 0.6, tucson: 0.8, w210: 0.9, camry: 1, m5e39: 0.95, w220: 0.8, maybach: 1, gt3: 1.5, huracan: 1.4 }[id] || 1; car.strut[i] = Math.min(0.95, car.strut[i] + (a - 5) * 0.035 * tough);
       const p = Math.min(0.6, Math.max(0, a - 9) * 0.05 * tough * (1 + car.strut[i])); if (GAME.forceStrut || Math.random() < p) tearStrut(e, i); else if (car.strut[i] > 0.45 && !GAME.susWarn) { GAME.susWarn = true; toast('Подвеска стучит: ещё пара бордюров, и вырвет стойку'); } }
   }
 }
@@ -430,10 +449,11 @@ function buildMenu() {
   $('mods').innerHTML = [['bumpF', 'Передний бампер'], ['bumpR', 'Задний бампер'], ['limiter', 'Ограничитель ' + SPECS[GAME.carId].vmax], ['damage', 'Повреждения']].map(([k, n]) => `<button class="chip${GAME.mods[k] ? ' sel' : ''}" data-mod="${k}">${n}: ${GAME.mods[k] ? 'есть' : 'нет'}</button>`).join('');
   $('modnote').textContent = 'Без бамперов машина легче на 30 кг, но без переднего хуже обтекание и на скорости нос разгружается. Газ + тормоз на месте: прогрев задних шин, тёплые держат лучше.';
   $('mods').innerHTML += `<button class="chip${GAME.mods.weakBatt ? ' sel' : ''}" data-mod="weakBatt">Аккумулятор: ${GAME.mods.weakBatt ? 'убитый' : 'живой'}</button>`;
+  if (GAME.carId === 'w220') $('mods').innerHTML += `<button class="chip${GAME.mods.airDead ? ' sel' : ''}" data-mod="airDead">Пневма: ${GAME.mods.airDead ? 'упала' : 'держит'}</button><button class="chip${GAME.mods.airLift ? ' sel' : ''}" data-mod="airLift">Уровень: ${GAME.mods.airLift ? '+25 мм' : 'обычный'}</button>`;
   $('mods').querySelectorAll('[data-mod]').forEach(b => b.onclick = () => { const k = b.dataset.mod; GAME.mods[k] = !GAME.mods[k]; store.set('mods210', GAME.mods); if (GAME.player) { if (k === 'weakBatt') GAME.batt = null; if (k === 'bumpF') GAME.player.lostF = false; if (k === 'bumpR') GAME.player.lostR = false; applyGarage(); } buildMenu(); });
-  $('rimsect').hidden = $('rims').hidden = $('rimnote').hidden = GAME.carId !== 'w210';
-  $('rims').innerHTML = RIMS.map(r => `<button class="chip${r.id === GAME.rim ? ' sel' : ''}" data-rim="${r.id}">${r.short}</button>`).join('');
-  { const r = RIMS.find(r => r.id === GAME.rim) || RIMS[0]; $('rimnote').textContent = `${r.name}. Перед ${r.J[0]}J ET${r.et[0]} ${r.tyre[0].join('/')}, зад ${r.J[1]}J ET${r.et[1]} ${r.tyre[1].join('/')}, 5×112`; }
+  const RL = rimsOf(GAME.carId); $('rimsect').hidden = $('rims').hidden = $('rimnote').hidden = !RL;
+  if (RL) $('rims').innerHTML = RL.map(r => `<button class="chip${r.id === GAME.rim ? ' sel' : ''}" data-rim="${r.id}">${r.short}</button>`).join('');
+  if (RL) { const r = RL.find(r => r.id === GAME.rim) || RL[0]; $('rimnote').textContent = `${r.name}. Перед ${r.J[0]}J ET${r.et[0]} ${r.tyre[0].join('/')}, зад ${r.J[1]}J ET${r.et[1]} ${r.tyre[1].join('/')}, ${r.pcd || '5×112'}`; }
   $('rims').querySelectorAll('[data-rim]').forEach(b => b.onclick = () => { GAME.rim = b.dataset.rim; store.set('rim', GAME.rim); GAME.player?.vis.setRims(GAME.rim); GAME.player?.vis.dirt.patch(); applyGarage(); buildMenu(); });
   $('paints').querySelectorAll('[data-paint]').forEach(b => b.onclick = () => { GAME.paint = +b.dataset.paint; buildMenu(); });
   mpMeCheck(); mpRenderLobby();
@@ -497,7 +517,7 @@ function command(c) {
       const order = ['full', 'mini', 'off']; HUDM.mode = order[(order.indexOf(HUDM.mode) + 1) % 3]; applyHud();
       toast({ full: 'Панель приборов: полная', mini: 'Панель приборов: мини', off: 'Панель приборов скрыта (V или кнопка в меню)' }[HUDM.mode]); break; }
     case 'fog': GAME.fog = !GAME.fog; toast(GAME.fog ? 'Противотуманки включены' : 'Противотуманки выключены'); break;
-    case 'esp': P.car.esp = !P.car.esp; toast(P.car.esp ? 'ESP включён' : 'ESP выключен — аккуратно, 354 л.с. на заднюю ось'); break;
+    case 'esp': P.car.esp = !P.car.esp; toast(P.car.esp ? 'ESP включён' : `ESP выключен — аккуратно, ${P.car.spec.hp || 354} л.с.`); break;
     case 'hornOn': audio.horn(true); break;
     case 'hornOff': audio.horn(false); break;
     case 'hornTap': audio.horn(true); setTimeout(() => audio.horn(false), 450); break;
@@ -537,8 +557,9 @@ renderer.domElement.addEventListener('webglcontextrestored', () => { gfx.pmrem =
 // W210 garage: bumpers on / off, speed limiter, crash damage -> the car's own copy of its numbers
 function applyGarage() {
   const P = GAME.player; if (!P || !P.vis.dmg) return; const v = P.vis, M = GAME.mods;
+  if (v.air) { if (M.airDead && v.air.pump) v.air.break(0, true); else if (!M.airDead && !v.air.pump) v.air.fix(); v.air.lift = !!M.airLift; }
   v.setBumper('F', M.bumpF && !P.lostF); v.setBumper('R', M.bumpR && !P.lostR);
-  P.car.spec = applyMods(SPECS[GAME.carId], { bumpF: v.bumpers.F.on, bumpR: v.bumpers.R.on, limiter: M.limiter, rim: GAME.carId === 'w210' ? GAME.rim : 'stock' }, v.dmg.state);
+  P.car.spec = applyMods(SPECS[GAME.carId], { bumpF: v.bumpers.F.on, bumpR: v.bumpers.R.on, limiter: M.limiter, rim: rimsOf(GAME.carId) ? GAME.rim : 'stock' }, v.dmg.state);
 }
 function crash(e, cxw, cyw, nx, ny, dv) {   // world contact point, push direction (away from the obstacle), closing speed
   const d = e.vis.dmg, hx = e.vis.meta ? [e.vis.meta.box[0] + 0.12, e.vis.meta.box[1] - 0.12] : [-2.3, 2.3]; if (!d || e.isBot || !GAME.mods.damage || dv < 1.8 || (e.crashT || 0) > GAME.simT) return; e.crashT = GAME.simT + 0.12;
@@ -559,7 +580,7 @@ function battery(dt) {
   const co = Math.cos(car.yaw), s = Math.sin(car.yaw), E = P.vis.det ? [P.vis.det.ex[0] - car.spec.cgx, -P.vis.det.ex[1]] : [-2.55, -0.42], ex = car.x + co * E[0] - s * E[1], ey = car.y + s * E[0] + co * E[1];   // left-hand twin pipes
   const rate = miss > 0 ? 7 + 16 * miss * (0.4 + P.ctl.thr) : 0; if (rate && gfx.q !== 'low') smoke.emit(14, dt, rate, ex, -ey, (car.vx * co - car.vy * s) * 0.5 - co * 1.2, -((car.vx * s + car.vy * co) * 0.5 - s * 1.2));
 }
-function repair() { const P = GAME.player; if (!P.vis.dmg) { toast('У этой машины повреждений пока нет'); return; } P.lostF = P.lostR = false; P.car.flat.fill(0); P.car.strut.fill(0); GAME.susWarn = false; P.car.engK = 1; P.car.misfire = 0; GAME.heat = 0; shards.clear(); GAME.batt = null; GAME.mods.weakBatt = false; store.set('mods210', GAME.mods); P.vis.dirt.wash(); P.vis.dmg.repair(); for (const b of Object.values(P.vis.bumpers)) if (b.fly) { b.on = false; b.fly = null; } applyGarage(); toast('Машина как новая'); }
+function repair() { const P = GAME.player; if (!P.vis.dmg) { toast('У этой машины повреждений пока нет'); return; } P.lostF = P.lostR = false; P.car.flat.fill(0); P.car.strut.fill(0); GAME.susWarn = false; P.car.engK = 1; P.car.misfire = 0; GAME.heat = 0; shards.clear(); GAME.batt = null; GAME.mods.weakBatt = GAME.mods.airDead = false; P.vis.air?.fix(); store.set('mods210', GAME.mods); P.vis.dirt.wash(); P.vis.dmg.repair(); for (const b of Object.values(P.vis.bumpers)) if (b.fly) { b.on = false; b.fly = null; } applyGarage(); toast('Машина как новая'); }
 // overcast light, fog and grip for the chosen weather
 function applyWeatherToCars() { smoke.setSpray(weather.id === 'snow' || weather.id === 'rain' ? weather.id : null); for (const e of GAME.ents) { e.car.env = weather.env; e.car.dig.fill(0); e.car.depth.fill(0); if (e.ai && weather.id !== 'clear') { const k = weather.env.mu * 0.9; e.ai.latG = (e.ai.latG0 = e.ai.latG0 || e.ai.latG) * k; e.ai.brakeG = (e.ai.brakeG0 = e.ai.brakeG0 || e.ai.brakeG) * k; } else if (e.ai && e.ai.latG0) { e.ai.latG = e.ai.latG0; e.ai.brakeG = e.ai.brakeG0; } } }
 function setSeason(id, quiet) {
@@ -729,7 +750,7 @@ function playerControls(e, dt) {
   if (dir !== (e.steerDir || 0)) { e.steerHold = 0; e.steerDir = dir; } else e.steerHold = (e.steerHold || 0) + dt;
   const frac = dir ? Math.min(1, 0.3 + e.steerHold * 1.5) : 0;
   const slideB = Math.atan2(car.vy, Math.max(Math.abs(car.vx), 1));
-  const align = !dir && car.speed > 4 && Math.abs(slideB) > 0.08 ? Math.max(-dmax, Math.min(dmax, slideB * (GAME.carId === 'w210' ? 0.72 : 0.55))) : 0;
+  const align = !dir && car.speed > 4 && Math.abs(slideB) > 0.08 ? Math.max(-dmax, Math.min(dmax, slideB * (GAME.carId === 'w210' || GAME.carId === 'm5e39' ? 0.72 : 0.55))) : 0;
   const want = dir ? dir * dmax * frac : align;
   const toward = Math.sign(want - e.steerCmd) === Math.sign(e.steerCmd) && want !== 0;
   const rate = (dir === 0 ? 3.0 : toward ? 1.2 : 2.6) * Math.max(0.3, Math.min(1, 12 / sp)) + 0.15;   // quicker back to centre / reversing than winding on

@@ -3,8 +3,8 @@ import puppeteer from 'puppeteer-core';
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', protocolTimeout: 300000, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage(); await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true }); const errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('console', m => /^bay/.test(m.text()) && errs.push(m.text()));
 let fails = 0; const check = (n, ok, info = '') => { if (!ok) fails++; console.log(`${ok ? 'OK  ' : 'FAIL'} ${n} ${info}`); };
-await page.goto('http://127.0.0.1:8766/index.html'); await page.waitForFunction(() => window.__game?.state.loaded, { timeout: 120000 }); await page.evaluate(() => window.__game.quality('low'));
-for (const c of ['w210', 'gt3', 'huracan', 'camry', 'maybach', 'tucson', 'lc300', 'x7']) {
+await page.goto('http://127.0.0.1:8766/index.html?w220'); await page.waitForFunction(() => window.__game?.state.loaded, { timeout: 120000 }); await page.evaluate(() => window.__game.quality('low'));
+for (const c of ['w210', 'gt3', 'huracan', 'camry', 'maybach', 'tucson', 'lc300', 'x7', 'm5e39', 'w220']) {
   if (c !== 'w210') await page.evaluate(c => window.__game.selectCar(c), c); await page.waitForFunction(c => window.__game.carReady() && window.__game.car() === c, { timeout: 120000 }, c);
   const r = await page.evaluate(async () => {
     const g = window.__game, out = {}; g.setup('lot', 'free'); g.manual(true); g.noDraw(true); let T = performance.now() + 500; const run = n => { for (let i = 0; i < n; i++) { T += 33; g.frameAt(T); } }, v = g.vis(); run(20);

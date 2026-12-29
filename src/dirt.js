@@ -24,7 +24,7 @@ export class Dirt {
   patch() {
     const native = /^(lc300|x7)$/.test(this.vis.kind);
     this.vis.root.traverse(o => { if (!o.isMesh || /interior|steering|chassis0(0[1-9]1|17|20|21|23)/i.test(o.name)) return; for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
-      if (!m || !m.isMeshStandardMaterial || done.has(m) || o.userData.own || (m.emissiveMap && m.map === m.emissiveMap) || /interior|steering/i.test(m.name || '')) continue; done.add(m);
+      if (!m || !m.isMeshStandardMaterial || done.has(m) || lit.has(m) || o.userData.own || (m.emissiveMap && m.map === m.emissiveMap) || /interior|steering/i.test(m.name || '')) continue; done.add(m);
       const prev = m.onBeforeCompile, key = m.customProgramCacheKey(); m.onBeforeCompile = function (sh, r) { prev && prev.call(this, sh, r); Object.assign(sh.uniforms, U);
         sh.vertexShader = 'uniform mat4 uCarInv; varying vec3 vCar;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vCar = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
         sh.fragmentShader = `uniform float uDirt, uWashOn, uRain, uDT; ${CABHEAD} uniform vec2 uArch; uniform vec3 uDirtCol, uWashMin, uWashSize; uniform highp sampler3D uWash;

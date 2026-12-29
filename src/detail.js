@@ -5,6 +5,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { attachCabin, clearCabin } from './cabin.js';
 import { SCREENS } from './screens.js';
+import { buildS500 } from './s500cab.js';
+import { buildDialsM5, touchM5 } from './m5.js';
 
 const near = (a, b, e) => Math.abs(a - b) < e;
 // everything in the car frame, metres: x forward, y up, z right
@@ -65,6 +67,29 @@ export const DETAIL = {
     trunk: { p: [-2.02, 1.83, 0], re: /Trunk_101/, lamps: b => b.hi[0] < -1.9 && Math.max(-b.lo[2], b.hi[2]) < 0.74 && b.lo[1] > 1.0, spoiler: /Fender_B_NONE/ },
     bumpF: { re: /Bumper_F_101/ }, bumpR: { re: /Bumper_B_101|Diffuser_B_101/ }, bar: [2.10, 0.66, -2.30, 0.66],
     fogLamps: b => b.lo[0] > 1.8 && b.hi[1] < 0.75, fog: { x: 2.2, y: 0.60, col: 0xf6f8ff }, lampY: 1.05,
+  },
+  w220: {
+    plate: '220 AIR', plateY: [0.425, 0.81], plateOut: 0.012, ex: [-2.60, 0.0], bootLid: 1.1, drl: 1,
+    cab: { zlo: 0.86, z0: 0.83, z1: 0.60, belt: 0.95, y0: 0.28, y1: 1.455, rear: [-2.0, 1.05, 1.55] },
+    glass: { mesh: /^Object_(2184)(_\d+)?$/, isl: () => true }, hide: /^Object_(2539|2563|2258|2260|2517|2541|2521|2529|2533|2545|2553|2557|2537|2561|2519|2543|2523|2525|2527|2531|2535|2547|2549|2551|2555|2559)(_\d+)?$/,
+    arms: [{ z: -0.515, r1: 0.745, blade: 0.640 }, { z: 0.050, r1: 0.595, blade: 0.400 }],
+    doors: { LF: { p: [0.84, 0.7, -0.9], re: /^Object_(2194|2196|2369|2375|2234|2353|2192|2397|2188|2613|2343|2479|2477|2236|2244|2242|2238|2274|2591|2593)(_\d+)?$/ }, RF: { p: [0.84, 0.7, 0.9], re: /^Object_(2379|2401|2383|2389|2473|2363|2357|2405|2339|2621|2347|2485|2483|2481|2493|2491|2487|2595|2597|2599)(_\d+)?$/ }, LR: { p: [-0.31, 0.7, -0.9], re: /^Object_(2367|2393|2371|2377|2471|2351|2355|2349|2399|2337|2615|2190)(_\d+)?$/ }, RR: { p: [-0.31, 0.7, 0.9], re: /^Object_(2381|2403|2385|2391|2475|2361|2365|2359|2407|2341|2623|2345)(_\d+)?$/ } }, doorLamps: b => b.lo[0] > 0.3 && b.hi[0] < 0.8,
+    trunk: { p: [-1.97, 1.065, 0], re: /^Object_(2204|2409|2206|2266|2565|2268|2567|2569|2571)(_\d+)?$/ },
+    boot: { x: [-2.55, -1.62], y: [0.46, 0.98], z: 0.56 },
+    bumpF: { re: /^Object_(2168|2262|2170)(_\d+)?$/ }, bumpR: { re: /^Object_(2214|2427|2429|2431|2435|2433|2212|2423|2425)(_\d+)?$/ }, bar: [2.17, 0.50, -2.50, 0.50],
+    fog: { x: 2.3, y: 0.34, col: 0xfff2d6 }, lampY: 0.64,
+  },
+  m5e39: {
+    plate: '039 MMM', plateY: [0.36, 0.700], plateOut: 0.022, ex: [-2.43, 0.43], bootLid: 1.15, drl: 0.9,
+    cab: { zlo: 0.79, z0: 0.77, z1: 0.56, belt: 0.92, y0: 0.18, y1: 1.375, rear: [-1.95, 1.02, 1.5] },
+    glass: { mesh: /glassF_window/, isl: () => true }, hide: /body_weatherstrip/,
+    arms: [{ z: -0.585, r1: 0.700, blade: 0.620 }, { z: 0.030, r1: 0.640, blade: 0.545 }],
+    doors: Object.fromEntries([['LF', -1, 0], ['RF', 1, 0], ['LR', -1, 1], ['RR', 1, 1]].map(([k, s, r]) => [k, { p: [r ? -0.31 : 0.80, 0.7, s * 0.86], in: (b, o) => { if (/seat|LMP_ind|bumper|skirt|rubber_trim|body_misc|cloth|headliner|steering|needle/.test(o.name)) return false; const a = s < 0 ? -b.hi[2] : b.lo[2], z = s < 0 ? -b.lo[2] : b.hi[2]; if (a < 0.54 || z < 0.66 || b.lo[1] < 0.30 || b.hi[1] > 1.34) return false; return r ? b.lo[0] > -1.40 && b.hi[0] < -0.25 && !/glass.R_window/.test(o.name) : b.lo[0] > -0.40 && b.hi[0] < 0.99 && !(b.lo[0] > 0.86); } }])),
+    frame: { split: -0.31, isl: (b, o) => b.lo[0] < -1.2 && b.hi[0] > 0.6 && b.lo[1] > 0.80 && b.hi[1] < 1.34 && b.n < 1000 },
+    trunk: { p: [-1.86, 1.005, 0], re: /lod0_trunk_(black|body|emblem)|lod0_winga_/ },
+    boot: { x: [-2.30, -1.48], y: [0.42, 0.92], z: 0.50 },
+    bumpF: { re: /lod0_bumperFa_/ }, bumpR: { re: /lod0_bumperRa_/ }, ownBar: true, bar: [2.05, 0.50, -2.36, 0.50],
+    fog: { mesh: /bumperFa_glass/, x: 2.2, y: 0.27, col: 0xfff2d6 }, lampY: 0.557,
   },
   x7: {
     plate: '007 BMW', plateY: null, ex: [-2.62, 0.70], bootLid: 1.35,
@@ -153,6 +178,7 @@ export function detailCar(vis) {
     const g = new THREE.Group(); body.add(g); g.updateMatrixWorld(true); if (typeof sel === 'function') kit.gather(g, sel, not); else for (const o of kit.meshes(sel.re)) g.attach(o);
     if (k === 'R' && D.bumpRsplit) for (const o of kit.meshes(D.bumpRsplit.mesh)) { const m = cutByCentre(kit, o, D.bumpRsplit.tri); if (m) g.attach(m); }
     const inner = kit.hold(), hw = vis.meta.box[2] / 2 - 0.55, mufM = new S({ color: 0x5b5f64, metalness: 0.8, roughness: 0.5 }), add = (geo, m, px, py, pz, ry = 0) => { const q = new THREE.Mesh(geo, m); q.position.set(px, py, pz); q.rotation.y = ry; q.castShadow = q.receiveShadow = true; q.userData.own = true; inner.add(q); };
+    if (D.ownBar) { inner.visible = false; vis.bumpers[k] = { g, inner, on: true, parent: body }; continue; }   // the model has the real crash bars behind the skins
     add(new THREE.BoxGeometry(0.05, 0.12, hw * 1.45), alu, x, y, 0); for (const s of [-1, 1]) { add(new THREE.BoxGeometry(0.05, 0.12, hw * 0.55), alu, x - dir * 0.04, y, s * hw * 0.97, dir * s * 0.26); add(new THREE.BoxGeometry(0.18, 0.10, 0.10), alu, x - dir * 0.11, y, s * 0.48); } add(new THREE.BoxGeometry(0.05, 0.08, hw * 1.7), foam, x + dir * 0.045, y + 0.01, 0);
     if (dir > 0) { add(new THREE.BoxGeometry(0.05, 0.40, 1.10), blk, x - 0.16, y + 0.02, 0); for (let i = 0; i < 11; i++) add(new THREE.BoxGeometry(0.006, 0.006, 1.04), alu, x - 0.132, y - 0.16 + i * 0.036, 0); for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.045, 0.05, 0.05, 20), blk, x - 0.04, y - 0.13, s * 0.32); }
     else { add(new THREE.BoxGeometry(0.05, 0.30, 1.30), blk, x + 0.13, y + 0.02, 0); for (const s of [-1, 1]) add(new THREE.CylinderGeometry(0.085, 0.085, 0.36, 24).rotateX(Math.PI / 2), mufM, x + 0.14, y - 0.17, s * 0.38); }
@@ -161,7 +187,7 @@ export function detailCar(vis) {
   // doors and boot on their hinges
   if (D.doors) for (const [k, d] of Object.entries(D.doors)) {
     const g = kit.pivot('Door_' + (k === 'LF' ? 'LF' : k === 'RF' ? 'RF' : k), d.p); if (d.re) for (const o of kit.meshes(d.re)) g.attach(o); if (d.in) kit.gather(g, d.in);
-    if (D.frame) for (const o of kit.meshes()) { if (o.material === vis.windowGlass) continue; const m = kit.panels(o, b => D.frame.isl(b) && (k[0] === 'L' ? b.hi[2] < 0 : b.lo[2] > 0)); if (!m) continue; const q = k[1] === 'F' ? kit.boxCut(m, [D.frame.split, 1.2, 0.9, 1.6, 1.2]) : kit.boxCut(m, [-1.8, D.frame.split, 0.9, 1.6, 1.2]); if (q) g.attach(q); }
+    if (D.frame) for (const o of kit.meshes()) { if (o.material === vis.windowGlass) continue; const m = kit.panels(o, b => D.frame.isl(b, o) && (k[0] === 'L' ? b.hi[2] < 0 : b.lo[2] > 0)); if (!m) continue; const q = k[1] === 'F' ? kit.boxCut(m, [D.frame.split, 1.2, 0.9, 1.6, 1.2]) : kit.boxCut(m, [-1.8, D.frame.split, 0.9, 1.6, 1.2]); if (q) g.attach(q); }
     if (D.doorLamps && k[1] === 'F') for (const o of kit.meshes(/^LMP_ind/)) { const m = kit.panels(o, b => D.doorLamps(b) && (k[0] === 'L' ? b.hi[2] < 0 : b.lo[2] > 0)); if (m) g.attach(m); }
   }
   if (vis.kind === 'x7') x7Doors(vis, kit);
@@ -180,6 +206,8 @@ export function detailCar(vis) {
   if (vis.kind === 'lc300') { const o = kit.meshes(/Dashboard_007/)[0]; if (o) for (const [k, f, w] of [['tach', b => b.hi[2] < -0.48 && b.lo[0] > 0.57, 384], ['speed', b => b.lo[2] > -0.40 && b.hi[2] < -0.2, 384], ['tft', b => b.lo[2] > -0.53 && b.hi[2] < -0.34, 384], ['center', b => b.hi[0] < 0.57, 768]]) { const m = kit.panels(o, f); if (m) vis.screens[k] = screenOn(m, kit, w); } }
   if (vis.kind === 'tucson') for (const o of kit.meshes()) for (const [k, f, w] of [['cluster', b => b.n < 40 && b.lo[0] > 0.66 && b.hi[0] < 0.73 && b.lo[1] > 0.99 && b.hi[1] < 1.15 && b.lo[2] < -0.45 && b.hi[2] > -0.30 && b.hi[2] < -0.2, 896], ['center', b => b.n < 40 && b.lo[0] > 0.48 && b.hi[0] < 0.65 && b.lo[1] > 0.88 && b.hi[1] < 1.10 && b.lo[2] < -0.10 && b.hi[2] > 0.10, 640]]) { if (vis.screens[k] || !/tietu/.test(o.material.name)) continue; const m = kit.panels(o, f); if (m) vis.screens[k] = screenOn(m, kit, w); }
   if (vis.kind === 'x7') { const o = kit.meshes(/^Object_18$/)[0]; if (o) for (const [k, f, w] of [['cluster', b => b.hi[2] < -0.19, 896], ['center', b => b.lo[2] > -0.25, 768]]) { const m = kit.panels(o, f); if (m) vis.screens[k] = screenOn(m, kit, w); } }
+  if (vis.kind === 'm5e39') { buildDialsM5(vis, kit, makeScreen, screenOn); touchM5(kit); }
+  if (vis.kind === 'w220') buildS500(vis, kit, makeScreen, bake);
   if (vis.cabinScene) attachCabin(vis, kit, vis.cabinScene, makeScreen);
   for (const k of ['F', 'R']) bake(vis.bumpers[k].inner);
   vis.drawScreens = SCREENS[vis.kind]; vis.scrT = 9; vis.engT = 40;

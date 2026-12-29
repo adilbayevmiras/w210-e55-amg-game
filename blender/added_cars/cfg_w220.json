@@ -1,0 +1,71 @@
+{
+ "front": "-y",
+ "rot_deg": 90,
+ "scale": 1.0,
+ "cg_a": 1.462,
+ "cg_h": 0.54,
+ "budget": 285000,
+ "smooth_deg": 35,
+ "drop": "^Material__",
+ "tyre": "^tire",
+ "wheel_parts": "^rim|^brakedisk|Object_(2280|2300|2290|2310|2627|2655|2286|2306|2296|2316|2629|2657)$",
+ "caliper": "Object_(2286|2306|2296|2316|2629|2657)$",
+ "steer": "Object_2252$",
+ "paint": "^carpaint",
+ "glass": "^windowglass",
+ "lens": "^(clearglass|redglass)",
+ "dec_boost": {
+  "^PAINT|^carpaint": 9.0,
+  "^tire": 0.12,
+  "^rim": 1.6,
+  "^chrome": 0.55,
+  "^black": 0.45,
+  "^interior": 6
+ },
+ "lamps": [
+  {
+   "match": "Object_2226\\b",
+   "role": "skip",
+   "island_map": [
+    [
+     "ind",
+     1.9,
+     2.1,
+     0.7,
+     0.78,
+     0.66,
+     0.76
+    ]
+   ]
+  },
+  {
+   "match": "Object_(2216|2329)\\b",
+   "role": "skip",
+   "bands": [
+    [
+     "tail",
+     0,
+     0.779
+    ],
+    [
+     "brake",
+     0.779,
+     0.885
+    ],
+    [
+     "ind",
+     0.885,
+     2
+    ]
+   ]
+  },
+  {
+   "match": "Object_(2222|2463)\\b",
+   "role": "rev"
+  },
+  {
+   "match": "Object_(2240|2489)\\b",
+   "role": "ind"
+  }
+ ]
+}

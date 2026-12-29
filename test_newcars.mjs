@@ -5,10 +5,10 @@ const SHOTS = process.env.SHOTS !== '0', ONLY = process.env.CAR;
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage(); await page.setViewport({ width: 960, height: 600 });
 const errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/peerjs/.test(m.text())) errs.push('console: ' + m.text()); });
-await page.goto('http://127.0.0.1:8766/index.html'); await page.waitForFunction(() => window.__game?.state.loaded, { timeout: 180000 });
+await page.goto('http://127.0.0.1:8766/index.html?w220'); await page.waitForFunction(() => window.__game?.state.loaded, { timeout: 180000 });
 const G = (f, ...a) => page.evaluate(f, ...a), w = ms => new Promise(r => setTimeout(r, ms));
-check('eight car tiles in the menu', await G(() => document.querySelectorAll('#cars .tile').length === 8));
-const T = { x7: [4.4, 5.3], huracan: [2.8, 3.7], camry: [8.3, 9.6], tucson: [8.3, 9.6], lc300: [5.9, 7.2], maybach: [4.4, 5.4] };
+check('ten car tiles in the menu', await G(() => document.querySelectorAll('#cars .tile').length === 10));
+const T = { w220: [6.0, 6.9], m5e39: [5.0, 5.9], x7: [4.4, 5.3], huracan: [2.8, 3.7], camry: [8.3, 9.6], tucson: [8.3, 9.6], lc300: [5.9, 7.2], maybach: [4.4, 5.4] };
 const cars = ONLY ? [ONLY] : Object.keys(T);
 let started = false;
 for (const id of cars) {

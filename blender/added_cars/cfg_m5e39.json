@@ -1,0 +1,14 @@
+{"front":"-y","rot_deg":90,"scale":1.0,"cg_a":1.333,"cg_h":0.53,"budget":172000,"smooth_deg":35,
+"tyre":"^tire$","wheel_parts":"wheel_rim|rotor|caliper","caliper":"caliper","steer":"steering_wheel",
+"paint":"^body(_2)?$","glass":"^window$","lens":"^(glass|detail_glass_clear|detail_glass_red)$",
+"dec_boost":{"^body":1.9,"plastic":0.8,"undercarriage":0.35,"leather":0.8,"^material$":0.75,"bump_leather":0.7,"plastic2":0.7},
+"lamps":[
+{"match":"headlight._head_light","role":"high","outer_y":0.51,"outer_role":"head"},
+{"match":"headlight._detail_glass_clear","role":"drl","outer_y":0.66},
+{"match":"headlight._reflector","role":"ind"},
+{"match":"taillight._lights_glass","role":"skip","island_map":[["ind",-2.5,-2.0,0.3,0.9,0.76,0.95]]},
+{"match":"taillight._reflector","role":"ind"},
+{"match":"taillight._tail_light_lod0","role":"brake"},{"match":"taillight._reverse_light","role":"rev"},
+{"match":"trunk_tail_light","role":"brake"},
+{"match":"taillight._textured_reflector","role":"tail"},
+{"match":"lod0_body_reflector","role":"ind"}]}

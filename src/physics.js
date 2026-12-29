@@ -87,13 +87,30 @@ export const SPECS = {
     front: 0.35, center: 0.28, mu: 1.03, slipPeak: 0.11, alphaPeak: 7.5, loadRef: 5300, brakeF: 7600, brakeRear: 0.55, vmax: 250, yawESP: true, rollF: 0.58,
     hp: 530, cgx: 0, steerRatio: 15, pitchDeg: 1.8, rollDeg: 3.6, gearbox: 'auto',
   },
+  w220: {   // Mercedes-Benz S 500 L (W220): M113 E50 306 PS @5600, 460 Nm @2700-4250, 5G-Tronic 722.6, rear drive, wb 3085, 225/55 R17, 0-100 km/h 6.3-6.5 s, 250 km/h (limited)
+    id: 'w220', name: 'Mercedes-Benz S 500 L (W220)', m: 1890, wb: 3.085, a: 3.085 * 0.475, h: 0.54, trackF: 1.574, trackR: 1.574, iz: 3600,
+    cda: 0.27 * 2.22, cla: 0, aeroF: 0.5, crr: 0.011, rf: 0.336, rr: 0.336, iwf: 1.25, iwr: 1.25, ieng: 0.30,
+    idle: 600, limit: 6000, tqRpm: [0, 600, 1000, 1500, 2000, 2700, 3500, 4250, 5000, 5600, 6000, 6300], tqNm: [0, 270, 340, 395, 432, 460, 460, 460, 425, 384, 345, 240],
+    gears: [3.59, 2.19, 1.41, 1.00, 0.83], rev: 3.16, final: 2.82, eta: 0.95, upFull: 5900, shiftTime: 0.28, trans: 'auto',
+    mu: 1.03, slipPeak: 0.12, alphaPeak: 8.0, loadRef: 4600, brakeF: 5300, brakeRear: 0.52, vmax: 250, yawESP: true, rollF: 0.58,
+    hp: 306, cgx: 0, steerRatio: 15.5, pitchDeg: 1.7, rollDeg: 3.2, gearbox: 'auto',
+  },
+  m5e39: {   // BMW M5 (E39): S62 4.9 V8 400 PS @6600, 500 Nm @3800, 6-speed manual Getrag 420G, limited-slip differential (25 %), rear drive,
+             // 1795 kg, wb 2830, 245/40 R18 + 275/35 R18; tests: 0-60 mph 4.8 s, 0-100 mph 11.3-11.5 s, 1/4 mile 13.2-13.3 s @108 mph, 60-0 mph 34 m, 0.91 g, 250 km/h (limited)
+    id: 'm5e39', name: 'BMW M5 (E39)', m: 1830, wb: 2.830, a: 2.830 * 0.478, h: 0.55, trackF: 1.547, trackR: 1.534, iz: 3050,
+    cda: 0.31 * 2.16, cla: 0, aeroF: 0.5, crr: 0.012, rf: 0.325, rr: 0.325, iwf: 1.25, iwr: 1.45, ieng: 0.21,
+    idle: 750, limit: 7000, tqRpm: [0, 900, 1500, 2000, 3000, 3800, 4500, 5500, 6000, 6600, 7000, 7300], tqNm: [0, 300, 390, 430, 482, 500, 494, 474, 456, 426, 392, 200],
+    gears: [4.23, 2.53, 1.67, 1.23, 1.00, 0.83], rev: 3.75, final: 3.15, eta: 0.92, upFull: 6950, shiftTime: 0.22, trans: 'dct', shiftCut: 0.0, launchRpm: 3600, upPart0: 2100, upPartK: 3300,
+    mu: 1.07, slipPeak: 0.11, alphaPeak: 7.2, loadRef: 4200, brakeF: 5700, brakeRear: 0.55, vmax: 250, yawESP: true, rollF: 0.57,
+    hp: 400, cgx: 0, steerRatio: 15, pitchDeg: 1.5, rollDeg: 2.9, gearbox: 'manual',
+  },
 };
 for (const sp of Object.values(SPECS)) sp.wpos = [[sp.a, sp.trackF / 2], [sp.a, -sp.trackF / 2], [-(sp.wb - sp.a), sp.trackR / 2], [-(sp.wb - sp.a), -sp.trackR / 2]];   // wheel offsets from CG
 const W = SPECS.w210;
 export const M = W.m, WB = W.wb, A_F = W.a, B_R = W.wb - W.a, H_CG = W.h, TRACK_F = W.trackF, TRACK_R = W.trackR, IZ = W.iz, CRR = W.crr;
 export const R_F = W.rf, R_R = W.rr, RPM_IDLE = W.idle, RPM_LIMIT = W.limit, GEARS = W.gears, REV = W.rev, FINAL = W.final;
 // garage tuning; the defaults are the stock car (all validation tests run on these)
-export const stockTune = sp => ({ power: 1.0, final: sp.final, lsd: sp.trans === 'seq' ? 0.45 : sp.id === 'huracan' ? 0.3 : 0, lock: sp.trans === 'seq' ? 26 : sp.id === 'huracan' ? 28 : sp.id === 'lc300' ? 34 : 31, gripF: 1.0, gripR: 1.0, rollF: sp.rollF, hand: 1.0 });
+export const stockTune = sp => ({ power: 1.0, final: sp.final, lsd: sp.trans === 'seq' ? 0.45 : sp.id === 'huracan' ? 0.3 : sp.id === 'm5e39' ? 0.25 : 0, lock: sp.trans === 'seq' ? 26 : sp.id === 'huracan' ? 28 : sp.id === 'lc300' ? 34 : 31, gripF: 1.0, gripR: 1.0, rollF: sp.rollF, hand: 1.0 });
 export const STOCK_TUNE = stockTune(W);
 
 function interp(x, xs, ys) {
@@ -136,7 +153,7 @@ export const ENV = {
   ice: { id: 'ice', mu: 0.15, soft: 1.4 },
 };
 // winter = how well the car's tyres hold on snow and ice, clr = ground clearance (m): together with the driven wheels they decide who gets out of a snowdrift
-const WINTER = { w210: [1.0, 0.155], gt3: [0.55, 0.07], huracan: [0.85, 0.125], camry: [1.0, 0.155], tucson: [1.05, 0.181], lc300: [1.2, 0.235], maybach: [1.0, 0.13], x7: [1.1, 0.221] };
+const WINTER = { w210: [1.0, 0.155], gt3: [0.55, 0.07], huracan: [0.85, 0.125], camry: [1.0, 0.155], tucson: [1.05, 0.181], lc300: [1.2, 0.235], maybach: [1.0, 0.13], x7: [1.1, 0.221], m5e39: [0.95, 0.130], w220: [0.95, 0.150] };
 for (const [k, [w, c]] of Object.entries(WINTER)) Object.assign(SPECS[k], { winter: w, clr: c, slide: k !== 'huracan' && k !== 'gt3' });
 
 // tyre temperature -> grip: cold rubber = 1, best at 75-110 C (+9 %), greasy when overheated

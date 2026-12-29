@@ -13,6 +13,8 @@ export const HOOD = {
   maybach: { p: [1.02, 1.02], a: 0.86, in: b => (b.lo[0] > 0.98 && b.hi[0] < 2.44 && b.lo[1] > 0.745 && b.hi[1] < 1.06 && mz(b) < 0.88 && (b.hi[0] - b.lo[0] > 0.1 || mz(b) < 0.72)) || (b.lo[0] > 2.29 && b.hi[0] < 2.38 && b.lo[1] > 0.84 && mz(b) < 0.06), not: /PAINT|2125663085/ },
   tucson: { p: [1.04, 1.145], a: 0.88, in: b => b.lo[0] > 1.0 && b.hi[0] < 2.25 && w(b) > 1.4 && b.lo[1] > 0.86 && b.hi[1] < 1.18 },
   lc300: { p: [0.95, 1.33], a: 0.86, in: (b, o) => /1350010001/.test(o.material.name) && b.lo[0] > 0.85 && b.hi[0] < 2.32 && w(b) > 1.3 && b.lo[1] > 1.0 && b.hi[1] < 1.42 },
+  w220: { p: [0.94, 0.965], a: 0.95, in: (b, o) => /^Object_(2174|2172|2264)(_\d+)?$/.test(o.name) || (/^Object_2246/.test(o.name) && b.lo[1] > 0.5) },
+  m5e39: { p: [0.86, 0.925], a: 0.92, in: (b, o) => /cockpit_hooda_/.test(o.name) },
   x7: { p: [0.98, 1.18], a: 0.86, in: b => b.lo[0] > 0.8 && b.hi[0] < 2.45 && w(b) > 1.4 && b.lo[1] > 0.90 && b.hi[1] > 1.12 && b.hi[1] < 1.24 && b.n > 700 },
 };
 
@@ -26,16 +28,16 @@ export function buildHood(vis) {
 // ---------- what is under the bonnet ----------
 export const hasBay = k => !!HOOD[k];
 // where the camera looks and how the lid is held: st - gas struts, rod - a prop rod, x (from hinge) and z of both ends
-const VIEW = { w210: [1.62, 0.80], gt3: [1.25, 0.62], huracan: [-1.34, 0.78], camry: [1.62, 0.84], maybach: [1.70, 0.88], tucson: [1.58, 0.94], lc300: [1.55, 1.10], x7: [1.62, 0.99] };
-const HOLD = { w210: { a: [1.22, 0.86, 0.645], b: [1.58, 0.875, 0.66] }, maybach: { a: [1.28, 0.90, 0.78], b: [1.66, 0.885, 0.80] }, lc300: { a: [1.26, 1.18, 0.80], b: [1.64, 1.165, 0.82] }, x7: { a: [1.24, 1.08, 0.74], b: [1.62, 1.065, 0.76] }, huracan: { a: [-0.92, 0.90, 0.40], b: [-1.26, 0.935, 0.39] }, camry: { rod: 1, a: [2.05, 0.76, 0.50], b: [1.62, 0.865, 0.62] }, tucson: { rod: 1, a: [2.02, 0.90, 0.52], b: [1.58, 0.99, 0.64] } };
+const VIEW = { w210: [1.62, 0.80], gt3: [1.25, 0.62], huracan: [-1.34, 0.78], camry: [1.62, 0.84], maybach: [1.70, 0.88], tucson: [1.58, 0.94], lc300: [1.55, 1.10], x7: [1.62, 0.99], m5e39: [1.55, 0.74], w220: [1.62, 0.80] };
+const HOLD = { w220: { a: [1.24, 0.80, 0.72], b: [1.58, 0.80, 0.71] }, w210: { a: [1.22, 0.86, 0.645], b: [1.58, 0.875, 0.66] }, maybach: { a: [1.28, 0.90, 0.78], b: [1.66, 0.885, 0.80] }, m5e39: { a: [1.14, 0.755, 0.70], b: [1.46, 0.735, 0.70] }, lc300: { a: [1.26, 1.18, 0.80], b: [1.64, 1.165, 0.82] }, x7: { a: [1.24, 1.08, 0.74], b: [1.62, 1.065, 0.76] }, huracan: { a: [-0.92, 0.90, 0.40], b: [-1.26, 0.935, 0.39] }, camry: { rod: 1, a: [2.05, 0.76, 0.50], b: [1.62, 0.865, 0.62] }, tucson: { rod: 1, a: [2.02, 0.90, 0.52], b: [1.58, 0.99, 0.64] } };
 // the model's own stubs of an engine bay are hidden while the lid is up: x from .. to, floor, margin to the lid's edge
-const CLEAR = { camry: [1.0, 2.02], maybach: [0.98, 2.30], tucson: [0.98, 1.98], lc300: [0.90, 2.32], x7: [0.93, 2.08], huracan: [-1.83, -0.79] };
+const CLEAR = { w220: [1.0, 1.90], m5e39: [0.98, 1.87], camry: [1.0, 2.02], maybach: [0.98, 2.30], tucson: [0.98, 1.98], lc300: [0.90, 2.32], x7: [0.93, 2.08], huracan: [-1.83, -0.79] };
 const cv = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle'; f(g, w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.flipY = false; return t; };
 const line = (g, s, x, y, px, col, max, wt = 800, sp = 0) => { g.fillStyle = col; let p = px; do g.font = `${wt} ${p}px Montserrat, Arial, sans-serif`; while (g.measureText(s).width + sp * s.length > max && --p > 6); if ('letterSpacing' in g) g.letterSpacing = sp + 'px'; g.fillText(s, x, y); if ('letterSpacing' in g) g.letterSpacing = '0px'; };
 const WORDS = {
   w210: { main: ['V8  AMG', '#d9dde1'] }, gt3: { main: ['AMG  V8', '#eceff2'], sub: ['6.2 · M159', '#aeb5bc'] }, huracan: { bank: ['V10', '#d8dde2'] },
   camry: { main: ['DYNAMIC FORCE', '#cfd4d9'], sub: ['2.5 · A25A', '#9aa1a8'] }, maybach: { star: ['V8', '#e6e9ec'], main: ['BITURBO', '#d9dde1'], main2: ['S 580 · 4MATIC', '#aab0b6'] },
-  tucson: { main: ['SMARTSTREAM  1.5 T', '#cfd4d9'] }, lc300: { star: ['V6', '#dfe3e7'], main: ['TWIN TURBO', '#cfd4d9'], sub: ['3.5 · V35A', '#9aa1a8'] }, x7: { star: ['V8', '#e6e9ec'], main: ['TWIN TURBO', '#d9dde1'], sub: ['4.4 · S68', '#9aa1a8'] },
+  tucson: { main: ['SMARTSTREAM  1.5 T', '#cfd4d9'] }, lc300: { star: ['V6', '#dfe3e7'], main: ['TWIN TURBO', '#cfd4d9'], sub: ['3.5 · V35A', '#9aa1a8'] }, w220: { main: ['V8', '#e6e9ec'], sub: ['5.0 · M113', '#aab0b6'] }, m5e39: { main: ['M POWER', '#e4e7ea'], star: ['M5', '#cfd4d8'] }, x7: { star: ['V8', '#e6e9ec'], main: ['TWIN TURBO', '#d9dde1'], sub: ['4.4 · S68', '#9aa1a8'] },
 };
 function label(kind, id) {
   const W = WORDS[kind]?.[id]; if (W) return cv(512, id === 'star' ? 440 : 128, (g, w, h) => line(g, W[0], w / 2, h / 2, h * 0.78, W[1], w * 0.94, 800, 4));

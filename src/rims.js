@@ -23,8 +23,9 @@ export function fitment(id, axle) {
 }
 // front surface of the spokes over the radius (dished towards the hub), and how thick they are
 const two = id => id === 'cromo' || id === 'cromo5';
-export const flange = id => id === 'base' ? 0.2285 : 0.254;   // rim flange radius in the model's scale
-export const faceZ = (id, half, r) => { if (id === 'base') return half - 0.013 - 0.010 * Math.pow(r / 0.2, 3); const t = Math.min(1, Math.max(0, (r - 0.05) / 0.19)); return two(id) ? half - 0.043 + 0.016 * t * t : half - 0.036 + 0.031 * Math.pow(t, 1.35); };
+export const RIM_K = 0.325 / 0.336;   // the drawn wheels are in the scale of the W210 tyre, the E39 one is a little smaller
+export const flange = id => id === 'base' || id === 'r15' ? 0.2285 : 0.254;   // rim flange radius in the model's scale
+export const faceZ = (id, half, r) => { if (id === 'r15') return half - 0.036 + 0.026 * Math.pow(Math.min(1, Math.max(0, (r - 0.05) / 0.155)), 1.5); if (id === 'base') return half - 0.013 - 0.010 * Math.pow(r / 0.2, 3); if (id === 'star5') return half - 0.016 + 0.011 * Math.pow(Math.min(1, Math.max(0, (r - 0.07) / 0.17)), 1.6); const t = Math.min(1, Math.max(0, (r - 0.05) / 0.19)); return two(id) ? half - 0.043 + 0.016 * t * t : half - 0.036 + 0.031 * Math.pow(t, 1.35); };
 export const spokeDepth = (id, r) => (two(id) ? 0.026 : 0.031) - 0.006 * Math.min(1, r / 0.24);
 
 const shade = (g, k) => { const n = g.attributes.position.count, c = new Float32Array(n * 3).fill(k); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; };
@@ -63,23 +64,35 @@ function baseRim(h) {
   for (let k = 0; k < 5; k++) { const A = k * Math.PI * 0.4 - Math.PI / 2, x = Math.cos(A) * HUB.pcd / 2000, y = Math.sin(A) * HUB.pcd / 2000, zz = z(0.056); const w = lathe([[0.0, zz + 0.0004], [0.0118, zz + 0.0004]], 24, 0.12); w.translate(x, y, 0); dark.push(w); const bt = new THREE.CylinderGeometry(0.0068, 0.0068, 0.004, 6).rotateX(Math.PI / 2); bt.translate(x, y, zz + 0.0012); lip.push(shade(clean(bt), 0.55)); const B = A + Math.PI / 5, s = lathe([[0, zz + 0.0004], [0.0036, zz + 0.0004]], 14, 0.1); s.translate(Math.cos(B) * 0.063, Math.sin(B) * 0.063, 0); dark.push(s); }
   return { face: mergeGeometries(face), lip: mergeGeometries(lip), dark: mergeGeometries(dark), capZ: z(0.02) + 0.001 };
 }
+// 16-inch factory wheel of an ordinary E39: fifteen slim straight spokes, a small flat hub, 5 x 120
+function spoke15(h) {
+  const F = flange('r15'), RE = 0.2065, face = [], lip = [], dark = [], z = r => faceZ('r15', h, r), wd = r => Math.tan(Math.PI / 15) * r;
+  for (let k = 0; k < 15; k++) face.push(spoke('r15', h, k / 15 * Math.PI * 2 + Math.PI / 2, () => 0, r => { const w = 0.0088 + 0.0010 * (1 - (r - 0.08) / 0.12) + fil(RE - r, 0.010) + fil(Math.max(0, r - 0.081), 0.012), q = Math.min(wd(r), Math.max(0.002, w)); return [q, q]; }, 0.045, RE, { bev: 0.0045, crown: 0.0022 }));
+  const zo = z(RE), zh = z(0.05); face.push(lathe([[RE - 0.004, zo - 0.020], [RE, zo - 0.0005], [RE + 0.004, zo + 0.0012], [RE + 0.009, zo + 0.003], [F - 0.007, h - 0.003], [F - 0.003, h - 0.0004], [F, h - 0.001], [F + 0.0005, h - 0.004], [F - 0.001, h - 0.010]], 128));
+  face.push(lathe([[0, zh - 0.004], [0.031, zh - 0.004], [0.0325, zh + 0.003], [0.036, zh + 0.0045], [0.070, zh + 0.0040], [0.079, zh + 0.0015], [0.083, zh - 0.008]], 96)); face.push(lathe([[0.083, zh - 0.010], [0.078, zh - 0.036], [0.050, zh - 0.040]], 48, 0.35));
+  dark.push(lathe([[F, -h], [F - 0.008, -h + 0.008], [F - 0.014, -h + 0.02], [0.196, -0.02], [0.196, 0.015], [0.203, h - 0.045]], 96, 0.7)); dark.push(lathe([[0, zh + 0.0052], [0.0285, zh + 0.0052], [0.0305, zh + 0.0030]], 48, 0.5));
+  for (let k = 0; k < 5; k++) { const A = k * Math.PI * 0.4 - Math.PI / 2, x = Math.cos(A) * 0.060, y = Math.sin(A) * 0.060, w = lathe([[0, zh + 0.0046], [0.0118, zh + 0.0046]], 24, 0.12); w.translate(x, y, 0); dark.push(w); const b = new THREE.CylinderGeometry(0.0068, 0.0068, 0.004, 6).rotateX(Math.PI / 2); b.translate(x, y, zh + 0.0060); lip.push(shade(clean(b), 0.55)); }
+  return { face: mergeGeometries(face), lip: mergeGeometries(lip), dark: mergeGeometries(dark), capZ: zh };
+}
 export function rimGeometry(id, half) {
   const key = id + half.toFixed(4); if (cache[key]) return cache[key];
   const h = half, T2 = two(id), face = [], lip = [], dark = [], A = k => k * Math.PI * 0.4 + Math.PI / 2, wedge = r => Math.tan(Math.PI / 5) * r;   // wedge: half the room one fifth of the wheel has at radius r
   const zh = faceZ(id, h, 0.05), RE = T2 ? 0.226 : 0.2475;
-  if (id === 'base') return cache[key] = baseRim(h);
+  if (id === 'base') return cache[key] = baseRim(h); if (id === 'r15') return cache[key] = spoke15(h);
   // barrel (dark inside, drop centre), outer lip
   dark.push(lathe([[FL, -h], [0.246, -h + 0.007], [0.241, -h + 0.018], [0.234, -h + 0.028], [0.216, -0.02], [0.216, 0.012], [0.226, h - 0.060], [0.229, h - 0.040]], 96, 0.8));
   if (T2) lip.push(lathe([[0.222, h - 0.0345], [0.2285, h - 0.0345], [0.2315, h - 0.032], [0.2335, h - 0.026], [0.238, h - 0.010], [0.2415, h - 0.0055], [0.246, h - 0.004], [FL - 0.003, h - 0.0005], [FL, h - 0.001], [FL + 0.0005, h - 0.004], [FL - 0.001, h - 0.010]], 128));
   else face.push(lathe([[0.226, h - 0.066], [0.2330, h - 0.046], [0.2380, h - 0.028], [0.2410, h - 0.014], [0.2435, h - 0.0080], [0.2470, h - 0.0050], [FL - 0.003, h - 0.0005], [FL, h - 0.001], [FL + 0.0005, h - 0.004], [FL - 0.001, h - 0.010]], 128));
   const single = (base, tip, rh, rFil) => r => { const w = tip + (base - tip) * Math.pow(Math.max(0, (RE - r) / (RE - 0.06)), 1.0) + fil(RE - r, rFil) * 1.0; const lim = wedge(r); const near = Math.max(0, w + fil(Math.max(0, r - rh), 0.020)); return [Math.min(lim, near), Math.min(lim, near)]; };
   if (id === 'apollon') for (let k = 0; k < 5; k++) face.push(spoke(id, h, A(k), () => 0, single(0.0415, 0.0235, 0.050, 0.024), 0.030, RE, { bev: 0.0085, crown: 0.0035 }));
+  else if (id === 'star5') for (let k = 0; k < 5; k++) face.push(spoke(id, h, A(k), () => 0, r => { const w = 0.0490 + 0.0060 * Math.max(0, (r - 0.15) / 0.09) + fil(RE - r, 0.026) + fil(Math.max(0, r - 0.108), 0.045), q = Math.min(wedge(r), w); return [q, q]; }, 0.030, RE, { bev: 0.0075, crown: 0.0018 }));   // broad flat star flush with the lip
   else if (id === 'cromo5') for (let k = 0; k < 5; k++) face.push(spoke(id, h, A(k), () => 0, single(0.036, 0.0185, 0.052, 0.012), 0.030, RE, { bev: 0.004, crown: 0.001, groove: 0.0035 }));
   else for (let k = 0; k < 5; k++) for (const s of [-1, 1]) {
     // twin spoke: the pair shares a wide root, a slot opens between them from r = 0.098 and both flare into the rim
     const c = r => 0.0175 + 0.0150 * Math.max(0, Math.min(1, (r - 0.06) / 0.166)), slot = r => r < 0.086 ? 0 : 0.0050 + 0.0100 * Math.min(1, (r - 0.086) / 0.13) - fil(r - 0.086, 0.0050) - fil(RE - r, 0.007) * 0.8;
     face.push(spoke(id, h, A(k), r => s * c(r), r => { const inner = c(r) - Math.max(0, slot(r)), outer = Math.min(wedge(r) - c(r), 0.0118 + 0.006 * Math.max(0, (0.12 - r) / 0.06) + fil(RE - r, 0.012) + fil(Math.max(0, r - 0.058), 0.018)); return s > 0 ? [Math.max(0.004, inner), Math.max(0.002, outer)] : [Math.max(0.002, outer), Math.max(0.004, inner)]; }, 0.030, RE, { bev: 0.0036, crown: 0.0012 }));
   }
+  if (id === 'star5') { lip.push(lathe([[0.0335, faceZ(id, h, 0.034) + 0.003], [0.0305, faceZ(id, h, 0.034) + 0.0045], [0.029, faceZ(id, h, 0.034) + 0.0035]], 48)); face.push(lathe([[0, faceZ(id, h, 0.034) + 0.0036], [0.0305, faceZ(id, h, 0.034) + 0.0034]], 48, 0.55)); for (let q = 0; q < 3; q++) { const a = q * Math.PI * 2 / 3 + Math.PI / 2, sh = new THREE.Shape(); sh.moveTo(Math.cos(a) * 0.029, Math.sin(a) * 0.029); sh.lineTo(Math.cos(a + 1.05) * 0.0042, Math.sin(a + 1.05) * 0.0042); sh.lineTo(Math.cos(a - 1.05) * 0.0042, Math.sin(a - 1.05) * 0.0042); const e = new THREE.ShapeGeometry(sh); e.translate(0, 0, faceZ(id, h, 0.034) + 0.0050); lip.push(clean(e)); } const c = r => faceZ(id, h, r) + 0.0021; face.push(lathe([[0.030, c(0.03) - 0.004], [0.034, c(0.034)], [0.07, c(0.07)], [0.095, c(0.095)], [0.112, c(0.112) - 0.0004], [0.1135, c(0.1135) - 0.0035]], 96)); for (let k = 0; k < 5; k++) { const a = A(k), q = new THREE.CircleGeometry(0.0034, 14); q.translate(Math.cos(a) * 0.066, Math.sin(a) * 0.066, c(0.066) + 0.0003); dark.push(shade(clean(q), 0.15)); } }   // one flat centre: no seams between the arms
   // hub: dished centre with the bore, back of the hub
   face.push(lathe([[0.0, zh - 0.006], [0.0315, zh - 0.006], [0.0325, zh + 0.0002], [0.0345, zh + 0.0022], [0.046, zh + 0.0016]])); face.push(lathe([[0.070, zh - 0.018], [0.072, zh - 0.036], [0.050, zh - 0.040]], 48, 0.35));
   if (T2) {
@@ -87,7 +100,7 @@ export function rimGeometry(id, half) {
     for (let k = 0; k < 20; k++) { const a = (k + 0.5) / 20 * Math.PI * 2, x = Math.cos(a) * 0.2205, y = Math.sin(a) * 0.2205; const b = new THREE.CylinderGeometry(0.0040, 0.0043, 0.0055, 16).rotateX(Math.PI / 2); b.translate(x, y, zr + 0.0028); lip.push(clean(b)); const hx = new THREE.CircleGeometry(0.0022, 6); hx.translate(x, y, zr + 0.0057); dark.push(shade(clean(hx), 0.25)); }
   }
   // wheel bolts sunk into the spokes' roots on the 5 x 112 circle, valve, bore for the cap
-  for (let k = 0; k < 5; k++) { const a = A(k) + Math.PI / 5, x = Math.cos(a) * HUB.pcd / 2000, y = Math.sin(a) * HUB.pcd / 2000, z = faceZ(id, h, 0.056);
+  for (let k = 0; k < 5; k++) { const a = A(k) + Math.PI / 5, x = Math.cos(a) * HUB.pcd / 2000, y = Math.sin(a) * HUB.pcd / 2000, z = faceZ(id, h, 0.056) + (id === 'star5' ? 0.0022 : 0);
     const w = lathe([[0.0085, z - 0.002], [0.0125, z + 0.0032]], 24, 0.16); w.translate(x, y, 0); dark.push(w); const f = lathe([[0.0, z + 0.0002], [0.009, z + 0.0002]], 24, 0.10); f.translate(x, y, 0); dark.push(f);
     const b = new THREE.CylinderGeometry(0.0066, 0.0066, 0.006, 6).rotateX(Math.PI / 2); b.translate(x, y, z + 0.001); lip.push(shade(clean(b), 0.7)); }
   const va = A(0) + Math.PI / 5, valve = new THREE.CylinderGeometry(0.0026, 0.0036, 0.028, 10).rotateX(Math.PI / 2); valve.translate(Math.cos(va) * 0.214, Math.sin(va) * 0.214, h - 0.05); dark.push(shade(clean(valve), 0.3));

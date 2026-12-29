@@ -1,5 +1,6 @@
 // One W210 on screen: model instance, lamps (head/high/tail/brake/reverse/indicators), doors, trunk,
 // wheels, steering wheel, suspension motion and tyre smoke, all driven by a physics Car.
+import { setRimsM5, bendTyres, SINK } from './m5.js';
 import * as THREE from 'three';
 import { G, SPECS } from './physics.js';
 import { META } from './carmeta.js';
@@ -63,6 +64,8 @@ const PAINTS_BY = {
   tucson: [['Amazon Gray', 0x5e6962], ['Serenity White', 0xe9e9e6], ['Phantom Black', 0x121314], ['Shimmering Silver', 0xb0b4b8], ['Intense Blue', 0x1f3a6b]],
   lc300: [['Precious White Pearl', 0xe9e7df], ['Attitude Black', 0x111214], ['Precious Silver', 0xa9adb1], ['Dark Red Mica', 0x5a1418], ['Avant-Garde Bronze', 0x6b5a45]],
   x7: [['Carbon Black', 0x14161a], ['Mineral White', 0xe6e7e4], ['Dravit Grey', 0x5b5e5f], ['Tanzanite Blue', 0x1d2340], ['Ametrin', 0x3c2f3a]],
+  w220: [['Obsidianschwarz', 0x0b0c0f], ['Brillantsilber', 0xb4b8bc], ['Tansanitblau', 0x141f3a], ['Almandinrot', 0x4a0d14], ['Alabasterweiß', 0xe9e8e2]],
+  m5e39: [['Le Mans Blue', 0x0f2f7c], ['Imola Red', 0x86000a], ['Carbon Black', 0x0f1320], ['Titanium Silver', 0xa3a8ab], ['Alpine White', 0xe9ebea]],
   maybach: [['Obsidianschwarz', 0x0f1012], ['Diamantweiß', 0xeceeee], ['High-Tech Silber', 0xb3b7bb], ['Smaragdgrün', 0x1d3b2e], ['Rubellitrot', 0x5e0f1c]],
 };
 // live instrument clusters drawn over the model's own screen: centre and facing (three.js car frame), size in metres
@@ -142,7 +145,7 @@ export class CarVisual {
     if (this.kind === 'huracan') this.buildPlates();
     if (!det) { buildHood(this); this.dmg = new Damage(this); this.fixedBumpers = true; const stub = () => ({ g: new THREE.Group(), inner: new THREE.Group(), on: true, parent: this.root }); this.bumpers = { F: stub(), R: stub() }; }   // dents without loose bumpers
     this.assignMirrors();
-    if (isW) this.setRims('stock');
+    if (isW || this.kind === 'm5e39' || this.kind === 'w220') this.setRims('stock');
     if (this.kind === 'gt3') this.buildDashGT3();
     else if (DASH[this.kind]) this.buildDashPlane(DASH[this.kind]);
     if (this.parts.Steer) {
@@ -590,6 +593,7 @@ export class CarVisual {
   }
   // choose the wheels: the model's own rim or one of the drawn ones, shifted by its real offset; brakes are added because open spokes show them
   setRims(id) {
+    if (this.kind === 'm5e39' || this.kind === 'w220') return setRimsM5(this, id);
     const R = RIMS.find(r => r.id === id) || RIMS[0]; this.rimId = R.id; if (this.kind !== 'w210') return;
     if (!this.rimMats) {
       const P = (c, m, r, o = {}) => new THREE.MeshPhysicalMaterial({ color: c, metalness: m, roughness: r, envMapIntensity: 1.1, side: THREE.DoubleSide, vertexColors: true, ...o });
@@ -714,15 +718,16 @@ export class CarVisual {
     }
     const P = this.parts;
     // kerb hits: the body rides up on its springs, the wheel itself hops
-    if (dt > 0) { const S = this.sus = this.sus || { h: 0, v: 0, hop: [0, 0, 0, 0] }; const w2 = (2 * Math.PI * 1.7) ** 2; for (let k = 0; k < 4; k++) { const h = dt / 4; S.v += (-w2 * S.h - 7.0 * S.v) * h; S.h += S.v * h; } S.h = Math.max(-0.05, Math.min(0.12, S.h)); for (let i = 0; i < 4; i++) S.hop[i] *= Math.exp(-dt * 11); if (P.Body) { if (P.Body.userData.y0 === undefined) P.Body.userData.y0 = P.Body.position.y; P.Body.position.y = P.Body.userData.y0 + S.h; } ['FL', 'FR', 'RL', 'RR'].forEach((k, i) => { const w = P[`Wheel_${k}_steer`] || P[`Wheel_${k}_spin`]; if (!w) return; if (w.userData.y0 === undefined) w.userData.y0 = w.position.y; w.position.y = w.userData.y0 + S.hop[i] - (car.flat[i] ? 0.035 : 0) + (car.strut?.[i] >= 1 ? 0.045 : 0); }); }
+    if (dt > 0) { const S = this.sus = this.sus || { h: 0, v: 0, hop: [0, 0, 0, 0] }; const w2 = (2 * Math.PI * 1.7) ** 2; for (let k = 0; k < 4; k++) { const h = dt / 4; S.v += (-w2 * S.h - 7.0 * S.v) * h; S.h += S.v * h; } S.h = Math.max(-0.05, Math.min(0.12, S.h)); for (let i = 0; i < 4; i++) S.hop[i] *= Math.exp(-dt * 11); if (P.Body) { if (P.Body.userData.y0 === undefined) P.Body.userData.y0 = P.Body.position.y; if (this.air && !this.airHold) { const h = this.airH = this.air.step(dt, { kmh: car.speed * 3.6, engine: car.rpm > 200 }); this.airY = (h[0] + h[1] + h[2] + h[3]) / 4; this.airR = [((h[1] + h[3]) - (h[0] + h[2])) / 2 / -1.59, ((h[0] + h[1]) - (h[2] + h[3])) / 2 / 3.08]; } P.Body.position.y = P.Body.userData.y0 + S.h + (this.airY || 0) - (this.m5w ? 0.011 * (car.flat[0] + car.flat[1] + car.flat[2] + car.flat[3]) : 0); } ['FL', 'FR', 'RL', 'RR'].forEach((k, i) => { const w = P[`Wheel_${k}_steer`] || P[`Wheel_${k}_spin`]; if (!w) return; if (w.userData.y0 === undefined) w.userData.y0 = w.position.y; w.position.y = w.userData.y0 + S.hop[i] - (car.flat[i] ? (this.m5w ? SINK * car.flat[i] : 0.035) : 0) + (car.strut?.[i] >= 1 ? 0.045 : 0); }); }
     // torn strut: the wheel leans into the arch, the body sinks over it; loose joints give a slight wobble
-    { const Q = car.strut || [0, 0, 0, 0], K = this.strK = this.strK || [0, 0, 0, 0], sh = Math.min(1, car.speed / 8); let rx = 0, rz = 0; ['FL', 'FR', 'RL', 'RR'].forEach((k, i) => { const on = Q[i] >= 1 ? 1 : 0; K[i] += (on - K[i]) * Math.min(1, dt * 9 || 1); const sd = i % 2 ? 1 : -1, w = P[`Wheel_${k}_steer`]; if (!w) return; const wob = on ? 0.03 * Math.sin(simT * 31 + i) * sh : Q[i] * 0.012 * Math.sin(simT * 24 + i) * sh; w.rotation.order = 'YXZ'; w.rotation.x = -sd * (0.23 * K[i] + wob); if (w.userData.z0 === undefined) { w.userData.z0 = w.position.z; w.userData.x0 = w.position.x; } w.position.z = w.userData.z0 - sd * 0.02 * K[i]; w.position.x = w.userData.x0 - (i < 2 ? 0.035 : -0.01) * K[i]; this.strToe = this.strToe || [0, 0, 0, 0]; this.strToe[i] = -sd * 0.10 * K[i]; rx += sd * 0.034 * K[i]; rz += (i < 2 ? -1 : 1) * 0.017 * K[i]; }); this.strR = [rx, rz]; }
-    if (P.Body) P.Body.rotation.set(this.roll + (this.strR?.[0] || 0), 0, -this.pitch + (this.strR?.[1] || 0));
+    { const Q = car.strut || [0, 0, 0, 0], K = this.strK = this.strK || [0, 0, 0, 0], sh = Math.min(1, car.speed / 8); let rx = 0, rz = 0; ['FL', 'FR', 'RL', 'RR'].forEach((k, i) => { const on = Q[i] >= 1 ? 1 : 0; K[i] += (on - K[i]) * Math.min(1, dt * 9 || 1); const sd = i % 2 ? 1 : -1, w = P[`Wheel_${k}_steer`]; if (!w) return; const wob = on ? 0.03 * Math.sin(simT * 31 + i) * sh : Q[i] * 0.012 * Math.sin(simT * 24 + i) * sh; w.rotation.order = 'YXZ'; w.rotation.x = -sd * (0.23 * K[i] + wob); if (w.userData.z0 === undefined) { w.userData.z0 = w.position.z; w.userData.x0 = w.position.x; } w.position.z = w.userData.z0 - sd * 0.02 * K[i]; w.position.x = w.userData.x0 - (i < 2 ? 0.035 : -0.01) * K[i]; this.strToe = this.strToe || [0, 0, 0, 0]; this.strToe[i] = -sd * 0.10 * K[i]; const fl = this.m5w ? car.flat[i] : 0; rx += sd * (0.034 * K[i] + 0.012 * fl); rz += (i < 2 ? -1 : 1) * (0.017 * K[i] + 0.007 * fl); }); this.strR = [rx, rz]; }
+    if (P.Body) P.Body.rotation.set(this.roll + (this.strR?.[0] || 0) + (this.airR?.[0] || 0), 0, -this.pitch + (this.strR?.[1] || 0) + (this.airR?.[1] || 0));
     ['FL', 'FR', 'RL', 'RR'].forEach((k, i) => {
       const st = P[`Wheel_${k}_steer`], spn = P[`Wheel_${k}_spin`];
       if (st) st.rotation.y = (i < 2 ? car.steer : 0) + (this.strToe?.[i] || 0);
       if (spn) spn.rotation.z = -(car.wang[i] % (Math.PI * 2));
     });
+    if (this.m5w) bendTyres(this, car);
     if (P.Steer && this.steerQ0) { this._sq = this._sq || new THREE.Quaternion(); this._sq.setFromAxisAngle(this.steerAxisP, car.steer * SP.steerRatio); P.Steer.quaternion.copy(this._sq).multiply(this.steerQ0); }   // turn about the column (the pivot's own local y), not an Euler component
     if (this.clCtx) { const st = { lights, high, fog, hand: car.hand, thr: car.thr, temp: car.env && car.env.temp, engine: car.misfire > 0 || (this.dmg && this.dmg.state.front > 0.6) }, key = [this.blinkOn, indL, indR, lights, high, fog, car.hand, car.esp, car.espActive || car.tcCut > 0.05, car.absActive && car.speed > 1, car.reverse, car.speed < 0.2, st.temp, st.engine, Math.floor(car.odo / 100), Math.floor(Date.now() / 60000)].join(); if (key !== this.clKey) { this.clKey = key; this.drawCluster(car, st); } }
     if (this.dashCtx && (this.dashT = (this.dashT || 0) + dt) > 0.08) { this.dashT = 0; this.drawDash(car); }
