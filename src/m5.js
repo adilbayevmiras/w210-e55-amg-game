@@ -13,7 +13,7 @@ export const RIMS_S500 = [
 // what a wheel of each car is made of and which drawn wheel it can wear
 const WH = {
   m5e39: { list: RIMS_M5, R: 0.325, rf: 0.236, rim: /^(material|inner_rim|outer_rim|wheel_black)$/, drawn: 'base', geo: 'r15', half: [0.101, 0.101], tw: [0.1125, 0.1125], fl: 0.2285, inch: 16, k: 0.86, noCal: true, out: 0.012, col: 0xa4a8ac, drf: 0.215 },
-  w220: { list: RIMS_S500, R: 0.341, rf: 0.224, rim: /^(rim|chrome)$/, drawn: 'star5', geo: 'star5', half: [0.114, 0.124], tw: [0.1225, 0.1375], fl: 0.254, inch: 18, k: 1, noCal: false, out: 0.004, col: 0x9fa4a9, drf: 0.240 },
+  w220: { list: RIMS_S500, R: 0.341, rf: 0.224, rim: /^(rim|chrome)$/, drawn: 'star5', geo: 'star5', half: [0.114, 0.124], tw: [0.1225, 0.1375], fl: 0.254, inch: 18, k: 1, noCal: false, out: 0.004, col: 0xb4b7ba, drf: 0.240 },
 };
 const K = ['FL', 'FR', 'RL', 'RR'], isTyre = o => /^tire/.test(o.material.name || '');
 

@@ -1,6 +1,7 @@
 // Optional wheels for the W210. Shapes are drawn here from scratch (no maker logos); sizes follow the real fitments of these two wheel types.
 // Local frame of a wheel: +z = outboard, r = distance from the axle, metres.
 import * as THREE from 'three';
+import { starFace, starMark, starZ } from './star220.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // J = rim width (in), et = offset (mm), tyre = [width, profile]; [front, rear]
@@ -25,7 +26,7 @@ export function fitment(id, axle) {
 const two = id => id === 'cromo' || id === 'cromo5';
 export const RIM_K = 0.325 / 0.336;   // the drawn wheels are in the scale of the W210 tyre, the E39 one is a little smaller
 export const flange = id => id === 'base' || id === 'r15' ? 0.2285 : 0.254;   // rim flange radius in the model's scale
-export const faceZ = (id, half, r) => { if (id === 'r15') return half - 0.036 + 0.026 * Math.pow(Math.min(1, Math.max(0, (r - 0.05) / 0.155)), 1.5); if (id === 'base') return half - 0.013 - 0.010 * Math.pow(r / 0.2, 3); if (id === 'star5') return half - 0.016 + 0.011 * Math.pow(Math.min(1, Math.max(0, (r - 0.07) / 0.17)), 1.6); const t = Math.min(1, Math.max(0, (r - 0.05) / 0.19)); return two(id) ? half - 0.043 + 0.016 * t * t : half - 0.036 + 0.031 * Math.pow(t, 1.35); };
+export const faceZ = (id, half, r) => { if (id === 'r15') return half - 0.036 + 0.026 * Math.pow(Math.min(1, Math.max(0, (r - 0.05) / 0.155)), 1.5); if (id === 'base') return half - 0.013 - 0.010 * Math.pow(r / 0.2, 3); if (id === 'star5') return starZ(half, r); const t = Math.min(1, Math.max(0, (r - 0.05) / 0.19)); return two(id) ? half - 0.043 + 0.016 * t * t : half - 0.036 + 0.031 * Math.pow(t, 1.35); };
 export const spokeDepth = (id, r) => (two(id) ? 0.026 : 0.031) - 0.006 * Math.min(1, r / 0.24);
 
 const shade = (g, k) => { const n = g.attributes.position.count, c = new Float32Array(n * 3).fill(k); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; };
@@ -80,30 +81,35 @@ export function rimGeometry(id, half) {
   const zh = faceZ(id, h, 0.05), RE = T2 ? 0.226 : 0.2475;
   if (id === 'base') return cache[key] = baseRim(h); if (id === 'r15') return cache[key] = spoke15(h);
   // barrel (dark inside, drop centre), outer lip
-  dark.push(lathe([[FL, -h], [0.246, -h + 0.007], [0.241, -h + 0.018], [0.234, -h + 0.028], [0.216, -0.02], [0.216, 0.012], [0.226, h - 0.060], [0.229, h - 0.040]], 96, 0.8));
+  dark.push(lathe([[FL, -h], [0.246, -h + 0.007], [0.241, -h + 0.018], [0.234, -h + 0.028], ...(id === 'star5' ? [[0.228, -h + 0.032]] : [[0.216, -0.02], [0.216, 0.012], [0.226, h - 0.060], [0.229, h - 0.040]])], 96, 0.8));
   if (T2) lip.push(lathe([[0.222, h - 0.0345], [0.2285, h - 0.0345], [0.2315, h - 0.032], [0.2335, h - 0.026], [0.238, h - 0.010], [0.2415, h - 0.0055], [0.246, h - 0.004], [FL - 0.003, h - 0.0005], [FL, h - 0.001], [FL + 0.0005, h - 0.004], [FL - 0.001, h - 0.010]], 128));
+  else if (id === 'star5') face.push(lathe([[0.2385, h - 0.0022], [0.2402, h - 0.0012], [0.2430, h - 0.0008], [FL - 0.0025, h - 0.0008], [FL - 0.0005, h - 0.0016], [FL + 0.0005, h - 0.004], [FL - 0.001, h - 0.010]], 128));
   else face.push(lathe([[0.226, h - 0.066], [0.2330, h - 0.046], [0.2380, h - 0.028], [0.2410, h - 0.014], [0.2435, h - 0.0080], [0.2470, h - 0.0050], [FL - 0.003, h - 0.0005], [FL, h - 0.001], [FL + 0.0005, h - 0.004], [FL - 0.001, h - 0.010]], 128));
   const single = (base, tip, rh, rFil) => r => { const w = tip + (base - tip) * Math.pow(Math.max(0, (RE - r) / (RE - 0.06)), 1.0) + fil(RE - r, rFil) * 1.0; const lim = wedge(r); const near = Math.max(0, w + fil(Math.max(0, r - rh), 0.020)); return [Math.min(lim, near), Math.min(lim, near)]; };
   if (id === 'apollon') for (let k = 0; k < 5; k++) face.push(spoke(id, h, A(k), () => 0, single(0.0415, 0.0235, 0.050, 0.024), 0.030, RE, { bev: 0.0085, crown: 0.0035 }));
-  else if (id === 'star5') for (let k = 0; k < 5; k++) face.push(spoke(id, h, A(k), () => 0, r => { const w = 0.0490 + 0.0060 * Math.max(0, (r - 0.15) / 0.09) + fil(RE - r, 0.026) + fil(Math.max(0, r - 0.108), 0.045), q = Math.min(wedge(r), w); return [q, q]; }, 0.030, RE, { bev: 0.0075, crown: 0.0018 }));   // broad flat star flush with the lip
+  else if (id === 'star5') { face.push(starFace(h)); dark.push(starMark(h)); face.push(lathe([[0.2385, h - 0.0022], [0.2372, h - 0.0042], [0.2362, h - 0.0090]], 128, 0.95)); face.push(lathe([[0.2362, h - 0.0090], [0.2335, h - 0.026], [0.2300, h - 0.050]], 128, 0.66)); face.push(lathe([[0.2300, h - 0.050], [0.2240, h - 0.080], [0.2180, 0.012], [0.2165, -0.020], [0.2280, -h + 0.034]], 96, 0.40)); }
   else if (id === 'cromo5') for (let k = 0; k < 5; k++) face.push(spoke(id, h, A(k), () => 0, single(0.036, 0.0185, 0.052, 0.012), 0.030, RE, { bev: 0.004, crown: 0.001, groove: 0.0035 }));
   else for (let k = 0; k < 5; k++) for (const s of [-1, 1]) {
     // twin spoke: the pair shares a wide root, a slot opens between them from r = 0.098 and both flare into the rim
     const c = r => 0.0175 + 0.0150 * Math.max(0, Math.min(1, (r - 0.06) / 0.166)), slot = r => r < 0.086 ? 0 : 0.0050 + 0.0100 * Math.min(1, (r - 0.086) / 0.13) - fil(r - 0.086, 0.0050) - fil(RE - r, 0.007) * 0.8;
     face.push(spoke(id, h, A(k), r => s * c(r), r => { const inner = c(r) - Math.max(0, slot(r)), outer = Math.min(wedge(r) - c(r), 0.0118 + 0.006 * Math.max(0, (0.12 - r) / 0.06) + fil(RE - r, 0.012) + fil(Math.max(0, r - 0.058), 0.018)); return s > 0 ? [Math.max(0.004, inner), Math.max(0.002, outer)] : [Math.max(0.002, outer), Math.max(0.004, inner)]; }, 0.030, RE, { bev: 0.0036, crown: 0.0012 }));
   }
-  if (id === 'star5') { lip.push(lathe([[0.0335, faceZ(id, h, 0.034) + 0.003], [0.0305, faceZ(id, h, 0.034) + 0.0045], [0.029, faceZ(id, h, 0.034) + 0.0035]], 48)); face.push(lathe([[0, faceZ(id, h, 0.034) + 0.0036], [0.0305, faceZ(id, h, 0.034) + 0.0034]], 48, 0.55)); for (let q = 0; q < 3; q++) { const a = q * Math.PI * 2 / 3 + Math.PI / 2, sh = new THREE.Shape(); sh.moveTo(Math.cos(a) * 0.029, Math.sin(a) * 0.029); sh.lineTo(Math.cos(a + 1.05) * 0.0042, Math.sin(a + 1.05) * 0.0042); sh.lineTo(Math.cos(a - 1.05) * 0.0042, Math.sin(a - 1.05) * 0.0042); const e = new THREE.ShapeGeometry(sh); e.translate(0, 0, faceZ(id, h, 0.034) + 0.0050); lip.push(clean(e)); } const c = r => faceZ(id, h, r) + 0.0021; face.push(lathe([[0.030, c(0.03) - 0.004], [0.034, c(0.034)], [0.07, c(0.07)], [0.095, c(0.095)], [0.112, c(0.112) - 0.0004], [0.1135, c(0.1135) - 0.0035]], 96)); for (let k = 0; k < 5; k++) { const a = A(k), q = new THREE.CircleGeometry(0.0034, 14); q.translate(Math.cos(a) * 0.066, Math.sin(a) * 0.066, c(0.066) + 0.0003); dark.push(shade(clean(q), 0.15)); } }   // one flat centre: no seams between the arms
+  if (id === 'star5') {   // 75 mm cap: grey field, raised bright star and ring; five small threaded holes between the bolts
+    const zc = faceZ(id, h, 0.034); lip.push(lathe([[0.0390, zc - 0.0004], [0.0384, zc + 0.0026], [0.0368, zc + 0.0034], [0.0352, zc + 0.0026]], 64)); dark.push(lathe([[0.0398, zc + 0.0003], [0.0386, zc + 0.0003]], 64, 0.3)); dark.push(lathe([[0, zc + 0.0022], [0.0356, zc + 0.0020]], 64, 3.2));
+    for (let q = 0; q < 3; q++) for (const s of [-1, 1]) { const a = q * Math.PI * 2 / 3 + Math.PI / 2, b = a + s * Math.PI / 3, e = new THREE.BufferGeometry(), T = [Math.cos(a) * 0.0346, Math.sin(a) * 0.0346, zc + 0.0026], O = [0, 0, zc + 0.0050], B = [Math.cos(b) * 0.0052, Math.sin(b) * 0.0052, zc + 0.0026]; e.setAttribute('position', new THREE.Float32BufferAttribute(s > 0 ? [...O, ...T, ...B] : [...O, ...B, ...T], 3)); e.computeVertexNormals(); lip.push(clean(e)); }
+    for (let k = 0; k < 5; k++) { const a = A(k) + Math.PI / 5, q = new THREE.CircleGeometry(0.0033, 20); q.translate(Math.cos(a) * 0.0641, Math.sin(a) * 0.0641, faceZ(id, h, 0.0641) + 0.0004); dark.push(shade(clean(q), 0.1)); } }
   // hub: dished centre with the bore, back of the hub
-  face.push(lathe([[0.0, zh - 0.006], [0.0315, zh - 0.006], [0.0325, zh + 0.0002], [0.0345, zh + 0.0022], [0.046, zh + 0.0016]])); face.push(lathe([[0.070, zh - 0.018], [0.072, zh - 0.036], [0.050, zh - 0.040]], 48, 0.35));
+  if (id !== 'star5') face.push(lathe([[0.0, zh - 0.006], [0.0315, zh - 0.006], [0.0325, zh + 0.0002], [0.0345, zh + 0.0022], [0.046, zh + 0.0016]])); face.push(lathe([[0.070, zh - 0.018], [0.072, zh - 0.036], [0.050, zh - 0.040]], 48, 0.35));
   if (T2) {
     const zr = h - 0.0335; face.push(lathe([[0.2105, zr - 0.016], [0.2110, zr - 0.002], [0.2125, zr], [0.2285, zr], [0.2300, zr - 0.002]], 128, 0.92));
     for (let k = 0; k < 20; k++) { const a = (k + 0.5) / 20 * Math.PI * 2, x = Math.cos(a) * 0.2205, y = Math.sin(a) * 0.2205; const b = new THREE.CylinderGeometry(0.0040, 0.0043, 0.0055, 16).rotateX(Math.PI / 2); b.translate(x, y, zr + 0.0028); lip.push(clean(b)); const hx = new THREE.CircleGeometry(0.0022, 6); hx.translate(x, y, zr + 0.0057); dark.push(shade(clean(hx), 0.25)); }
   }
   // wheel bolts sunk into the spokes' roots on the 5 x 112 circle, valve, bore for the cap
-  for (let k = 0; k < 5; k++) { const a = A(k) + Math.PI / 5, x = Math.cos(a) * HUB.pcd / 2000, y = Math.sin(a) * HUB.pcd / 2000, z = faceZ(id, h, 0.056) + (id === 'star5' ? 0.0022 : 0);
+  for (let k = 0; k < 5; k++) { const a = A(k) + (id === 'star5' ? 0 : Math.PI / 5), x = Math.cos(a) * HUB.pcd / 2000, y = Math.sin(a) * HUB.pcd / 2000, z = faceZ(id, h, 0.056) + (id === 'star5' ? 0.0008 : 0);
+    if (id === 'star5') { const X = x * 1.03, Y = y * 1.03, put = (g, to) => { g.translate(X, Y, 0); to.push(g); }; put(lathe([[0, z - 0.0003], [0.0143, z - 0.0003]], 32, 0.08), dark); put(lathe([[0.0142, z - 0.0004], [0.0148, z + 0.0002], [0.0156, z - 0.0006]], 32, 0.8), face); const b = new THREE.CylinderGeometry(0.0074, 0.0088, 0.0014, 6).rotateX(Math.PI / 2); b.translate(0, 0, z + 0.0002); put(shade(clean(b), 1.7), dark); continue; }
     const w = lathe([[0.0085, z - 0.002], [0.0125, z + 0.0032]], 24, 0.16); w.translate(x, y, 0); dark.push(w); const f = lathe([[0.0, z + 0.0002], [0.009, z + 0.0002]], 24, 0.10); f.translate(x, y, 0); dark.push(f);
     const b = new THREE.CylinderGeometry(0.0066, 0.0066, 0.006, 6).rotateX(Math.PI / 2); b.translate(x, y, z + 0.001); lip.push(shade(clean(b), 0.7)); }
-  const va = A(0) + Math.PI / 5, valve = new THREE.CylinderGeometry(0.0026, 0.0036, 0.028, 10).rotateX(Math.PI / 2); valve.translate(Math.cos(va) * 0.214, Math.sin(va) * 0.214, h - 0.05); dark.push(shade(clean(valve), 0.3));
+  const va = id === 'star5' ? Math.PI * 1.1 : A(0) + Math.PI / 5, valve = new THREE.CylinderGeometry(0.0026, 0.0036, 0.028, 10).rotateX(Math.PI / 2); valve.translate(Math.cos(va) * 0.214, Math.sin(va) * 0.214, h - 0.05); dark.push(shade(clean(valve), 0.3));
   return cache[key] = { face: mergeGeometries(face), lip: mergeGeometries(lip), dark: mergeGeometries(dark), capZ: zh };
 }
 // tyre with real low-profile shape: tread with grooves in the texture, shoulder, sidewall with raised size marking, rim protector

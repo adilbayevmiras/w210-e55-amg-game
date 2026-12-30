@@ -8,7 +8,9 @@ const U = { uDirt: { value: 0 }, uDirtCol: { value: new THREE.Color(0x4a3f33) },
 // paint reflects the road next to the car, and that road lies in the car's own shadow: without this the lower half of a dark car mirrored sunlit asphalt and looked see-through
 const PAINTENV = `#include <lights_fragment_maps>
           #ifdef USE_ENVMAP
-            { float ry = inverseTransformDirection(reflect(-geometryViewDir, normal), viewMatrix).y, k = mix(0.16, 1.0, smoothstep(-0.32, 0.06, ry)); radiance *= mix(k, 1.0, 0.35); iblIrradiance *= mix(0.40, 1.0, smoothstep(-0.95, 0.15, inverseTransformDirection(normal, viewMatrix).y));
+            { float ry = inverseTransformDirection(reflect(-geometryViewDir, normal), viewMatrix).y, k = mix(0.16, 1.0, smoothstep(-0.32, 0.06, ry));
+              // the rolled edge of a wheel arch looks at the tyre, not at the sky
+              vec3 nc = mat3(uCarInv) * inverseTransformDirection(normal, viewMatrix); vec2 w1 = vec2(vCar.x - uArch.x, vCar.y - 0.34), w2 = vec2(vCar.x - uArch.y, vCar.y - 0.34), wd = dot(w1, w1) < dot(w2, w2) ? w1 : w2; float wl = length(wd); if (wl < 0.47) { float oc = smoothstep(0.10, 0.45, -dot(nc.xy, wd / wl)) * (1.0 - smoothstep(0.42, 0.47, wl)); k *= 1.0 - 0.9 * oc; radiance *= 1.0 - 0.85 * oc; iblIrradiance *= 1.0 - 0.75 * oc; } radiance *= mix(k, 1.0, 0.35); iblIrradiance *= mix(0.40, 1.0, smoothstep(-0.95, 0.15, inverseTransformDirection(normal, viewMatrix).y));
               #ifdef USE_CLEARCOAT
                 clearcoatRadiance *= k;
               #endif
@@ -36,7 +38,7 @@ export class Dirt {
       if (!m || !m.isMeshStandardMaterial || done.has(m) || lit.has(m) || o.userData.own || (m.emissiveMap && m.map === m.emissiveMap) || /interior|steering/i.test(m.name || '')) continue; done.add(m);
       const noCab = this.vis.kind === 'w220' && m === this.vis.paint, paint = m === this.vis.paint || (m.metalness < 0.5 && !m.transparent && !/tire|tyre/i.test(m.name || '')), prev = m.onBeforeCompile, key = m.customProgramCacheKey(); m.onBeforeCompile = function (sh, r) { prev && prev.call(this, sh, r); Object.assign(sh.uniforms, U);
         sh.vertexShader = 'uniform mat4 uCarInv; varying vec3 vCar;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vCar = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
-        sh.fragmentShader = `uniform float uDirt, uWashOn, uRain, uDT; ${CABHEAD} uniform vec2 uArch; uniform vec3 uDirtCol, uWashMin, uWashSize; uniform highp sampler3D uWash;
+        sh.fragmentShader = `uniform highp mat4 uCarInv; uniform float uDirt, uWashOn, uRain, uDT; ${CABHEAD} uniform vec2 uArch; uniform vec3 uDirtCol, uWashMin, uWashSize; uniform highp sampler3D uWash;
           ${GRAINF}
           float dH(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
           float dN(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(dH(i), dH(i + vec3(1,0,0)), f.x), mix(dH(i + vec3(0,1,0)), dH(i + vec3(1,1,0)), f.x), f.y), mix(mix(dH(i + vec3(0,0,1)), dH(i + vec3(1,0,1)), f.x), mix(dH(i + vec3(0,1,1)), dH(i + vec3(1,1,1)), f.x), f.y), f.z); }
@@ -74,7 +76,7 @@ export class Dirt {
           #ifdef USE_CLEARCOAT
             material.clearcoat *= 1.0 - clamp(vDirtK * 1.5, 0.0, 1.0); material.clearcoat = max(material.clearcoat, wax);
           #endif`).replace('void main() {', 'float vDirtK = 0.0;\nvoid main() {'); if (paint) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', PAINTENV); };
-      m.customProgramCacheKey = () => key + '|dirt7' + native + paint + noCab; m.needsUpdate = true;
+      m.customProgramCacheKey = () => key + '|dirt8' + native + paint + noCab; m.needsUpdate = true;
     } });
     // seats, dashboard, door cards: they take no dirt, only the cabin light
     if (this.vis.kind === 'w210' || this.vis.det) this.vis.root.traverse(o => { if (!o.isMesh || Array.isArray(o.material)) return; const m = o.material; if (!m.isMeshStandardMaterial || done.has(m) || lit.has(m)) return; lit.add(m); const own = !!o.userData.own, prev = m.onBeforeCompile, key = m.customProgramCacheKey();

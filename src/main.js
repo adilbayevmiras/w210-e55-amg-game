@@ -193,6 +193,7 @@ const CARS = {
 for (const [id, mt] of Object.entries(META)) if (SPECS[id]) SPECS[id].cgx = mt.cgx;   // CG offset from the model origin, measured in the Blender rig
 // ---------- garage ----------
    // the W220 body is only in the private build until its model licence is settled
+const loadRim = id => id === 'w220' ? store.get('rim_w220', 'star5') : store.get('rim', 'stock');   // the S 500 stands on its AMG wheels until another set is picked
 const rimsOf = id => id === 'w210' ? RIMS : id === 'm5e39' ? RIMS_M5 : id === 'w220' ? RIMS_S500 : null;
 const PRESETS_BY_CAR = {
   w210: {
@@ -260,7 +261,7 @@ const tuneUI = sp => [
 const tuneKey = id => id === 'w210' ? 'tune' : 'tune_' + id, presetKey = id => id === 'w210' ? 'tune_preset' : 'tune_preset_' + id;
 const loadTune = id => { const st = tunePresets(id).stock[1], t = store.get(tuneKey(id), null); return t ? { ...st, ...t } : { ...st }; };
 const carId0 = CARS[store.get('car', 'w210')] ? store.get('car', 'w210') : 'w210';
-const GAME = { trafficMode: store.get('traffic', 'normal'), season: SEASONS[store.get('season', 'summer')] ? store.get('season', 'summer') : 'summer', carId: carId0, tune: loadTune(carId0), tunePreset: store.get(presetKey(carId0), 'stock'), mapId: store.get('map', 'endless'), mode: store.get('mode', 'free'), paint: store.get('paint', 0), rim: store.get('rim', 'stock'), mods: { bumpF: true, bumpR: true, limiter: true, damage: true, weakBatt: false, ...store.get('mods210', {}) }, weather: store.get('weather', 'clear'), track: null, ents: [], player: null, started: false, paused: false, simT: 0,
+const GAME = { trafficMode: store.get('traffic', 'normal'), season: SEASONS[store.get('season', 'summer')] ? store.get('season', 'summer') : 'summer', carId: carId0, tune: loadTune(carId0), tunePreset: store.get(presetKey(carId0), 'stock'), mapId: store.get('map', 'endless'), mode: store.get('mode', 'free'), paint: store.get('paint', 0), rim: loadRim(carId0), mods: { bumpF: true, bumpR: true, limiter: true, damage: true, weakBatt: false, ...store.get('mods210', {}) }, weather: store.get('weather', 'clear'), track: null, ents: [], player: null, started: false, paused: false, simT: 0,
   lights: false, high: false, ind: 0, hazard: false, night: false, wiper: 'auto', cam: 0, phase: 'idle', countT: 0, msgT: 0, autoPlayer: false };
 if (!store.get('seen_astana', false)) { GAME.mapId = 'astana'; GAME.mode = 'free'; store.set('seen_astana', true); }
 if (!MODES[GAME.mapId]) GAME.mapId = 'astana';
@@ -407,7 +408,7 @@ function toggleHood() {
 }
 function selectCar(id) {
   if (id === GAME.carId && models[id]) return;
-  GAME.carId = id; store.set('car', id); GAME.tune = loadTune(id); GAME.tunePreset = store.get(presetKey(id), 'stock');
+  GAME.carId = id; GAME.rim = loadRim(GAME.carId); store.set('car', id); GAME.tune = loadTune(id); GAME.tunePreset = store.get(presetKey(id), 'stock');
   if (models[id]) { if (GAME.track) setupSession(); buildMenu(); return; }
   loaded = false; $('start').disabled = true; $('start').textContent = 'Загрузка ' + CARS[id].name + '…'; $('loading').hidden = false; buildMenu();
   loadModel(id).then(() => { if (GAME.carId !== id) return; loaded = true; setupSession(); $('loading').hidden = true; $('start').disabled = false; $('start').textContent = GAME.started ? 'Поехали' : 'Поехали'; buildMenu(); })
@@ -456,7 +457,7 @@ function buildMenu() {
   const RL = rimsOf(GAME.carId); $('rimsect').hidden = $('rims').hidden = $('rimnote').hidden = !RL;
   if (RL) $('rims').innerHTML = RL.map(r => `<button class="chip${r.id === GAME.rim ? ' sel' : ''}" data-rim="${r.id}">${r.short}</button>`).join('');
   if (RL) { const r = RL.find(r => r.id === GAME.rim) || RL[0]; $('rimnote').textContent = `${r.name}. Перед ${r.J[0]}J ET${r.et[0]} ${r.tyre[0].join('/')}, зад ${r.J[1]}J ET${r.et[1]} ${r.tyre[1].join('/')}, ${r.pcd || '5×112'}`; }
-  $('rims').querySelectorAll('[data-rim]').forEach(b => b.onclick = () => { GAME.rim = b.dataset.rim; store.set('rim', GAME.rim); GAME.player?.vis.setRims(GAME.rim); GAME.player?.vis.dirt.patch(); applyGarage(); buildMenu(); });
+  $('rims').querySelectorAll('[data-rim]').forEach(b => b.onclick = () => { GAME.rim = b.dataset.rim; store.set(GAME.carId === 'w220' ? 'rim_w220' : 'rim', GAME.rim); GAME.player?.vis.setRims(GAME.rim); GAME.player?.vis.dirt.patch(); applyGarage(); buildMenu(); });
   $('paints').querySelectorAll('[data-paint]').forEach(b => b.onclick = () => { GAME.paint = +b.dataset.paint; buildMenu(); });
   mpMeCheck(); mpRenderLobby();
 }
@@ -1078,7 +1079,7 @@ function mpAddRemote(p) {
   loadModel(p.car).then(model => {
     if (mp.remotes.get(p.id) !== r) return;
     const spec = CARS[p.car].spec;
-    r.vis = new CarVisual(scene, model, { paint: paintsOf(p.car)[(p.paint | 0) % 5].hex, beam: false, smoke: null, spec }); addBlob(r.vis); if (p.rim && RIMS.some(q => q.id === p.rim)) r.vis.setRims(p.rim); setLite(r.vis, true, gfx.q === 'low' ? 0.005 : 0.003);
+    r.vis = new CarVisual(scene, model, { paint: paintsOf(p.car)[(p.paint | 0) % 5].hex, beam: false, smoke: null, spec }); addBlob(r.vis); if (p.rim && rimsOf(p.car)?.some(q => q.id === p.rim)) r.vis.setRims(p.rim); setLite(r.vis, true, gfx.q === 'low' ? 0.005 : 0.003);
     r.ghost = { x: 0, y: 0, yaw: 0, flat: [0, 0, 0, 0], strut: [0, 0, 0, 0], vx: 0, vy: 0, ax: 0, ay: 0, steer: 0, wang: [0, 0, 0, 0], rpm: 900, speed: 0, reverse: false, gear: 1, spec, env: weather.env, misfire: 0, odo: 0, esp: true, depth: [0, 0, 0, 0],
       surfaceMu: [0, 0, 0, 0], w: [0, 0, 0, 0], alpha: [0, 0, 0, 0], kap: [0, 0, 0, 0], fz: [0, 0, 0, 0] };
     r.vis.root.visible = false; mpLabel(r);
