@@ -1,6 +1,7 @@
 // Optional wheels for the W210. Shapes are drawn here from scratch (no maker logos); sizes follow the real fitments of these two wheel types.
 // Local frame of a wheel: +z = outboard, r = distance from the axle, metres.
 import * as THREE from 'three';
+import { sevenRim, sevenZ } from './seven220.js';
 import { starFace, starMark, starZ } from './star220.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -25,8 +26,8 @@ export function fitment(id, axle) {
 // front surface of the spokes over the radius (dished towards the hub), and how thick they are
 const two = id => id === 'cromo' || id === 'cromo5';
 export const RIM_K = 0.325 / 0.336;   // the drawn wheels are in the scale of the W210 tyre, the E39 one is a little smaller
-export const flange = id => id === 'base' || id === 'r15' ? 0.2285 : 0.254;   // rim flange radius in the model's scale
-export const faceZ = (id, half, r) => { if (id === 'r15') return half - 0.036 + 0.026 * Math.pow(Math.min(1, Math.max(0, (r - 0.05) / 0.155)), 1.5); if (id === 'base') return half - 0.013 - 0.010 * Math.pow(r / 0.2, 3); if (id === 'star5') return starZ(half, r); const t = Math.min(1, Math.max(0, (r - 0.05) / 0.19)); return two(id) ? half - 0.043 + 0.016 * t * t : half - 0.036 + 0.031 * Math.pow(t, 1.35); };
+export const flange = id => id === 'hole7' || id === 'spoke7' ? 0.2285 : id === 'base' || id === 'r15' ? 0.2285 : 0.254;   // rim flange radius in the model's scale
+export const faceZ = (id, half, r) => { if (id === 'hole7' || id === 'spoke7') return sevenZ(id, half, r / 0.2285, 1); if (id === 'r15') return half - 0.036 + 0.026 * Math.pow(Math.min(1, Math.max(0, (r - 0.05) / 0.155)), 1.5); if (id === 'base') return half - 0.013 - 0.010 * Math.pow(r / 0.2, 3); if (id === 'star5') return starZ(half, r); const t = Math.min(1, Math.max(0, (r - 0.05) / 0.19)); return two(id) ? half - 0.043 + 0.016 * t * t : half - 0.036 + 0.031 * Math.pow(t, 1.35); };
 export const spokeDepth = (id, r) => (two(id) ? 0.026 : 0.031) - 0.006 * Math.min(1, r / 0.24);
 
 const shade = (g, k) => { const n = g.attributes.position.count, c = new Float32Array(n * 3).fill(k); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; };
@@ -79,7 +80,7 @@ export function rimGeometry(id, half) {
   const key = id + half.toFixed(4); if (cache[key]) return cache[key];
   const h = half, T2 = two(id), face = [], lip = [], dark = [], A = k => k * Math.PI * 0.4 + Math.PI / 2, wedge = r => Math.tan(Math.PI / 5) * r;   // wedge: half the room one fifth of the wheel has at radius r
   const zh = faceZ(id, h, 0.05), RE = T2 ? 0.226 : 0.2475;
-  if (id === 'base') return cache[key] = baseRim(h); if (id === 'r15') return cache[key] = spoke15(h);
+  if (id === 'hole7' || id === 'spoke7') { const q = sevenRim(id, h, flange(id), { lathe, shade, clean }); return cache[key] = { face: mergeGeometries(q.face), lip: mergeGeometries(q.lip), dark: mergeGeometries(q.dark), capZ: q.capZ }; } if (id === 'base') return cache[key] = baseRim(h); if (id === 'r15') return cache[key] = spoke15(h);
   // barrel (dark inside, drop centre), outer lip
   dark.push(lathe([[FL, -h], [0.246, -h + 0.007], [0.241, -h + 0.018], [0.234, -h + 0.028], ...(id === 'star5' ? [[0.228, -h + 0.032]] : [[0.216, -0.02], [0.216, 0.012], [0.226, h - 0.060], [0.229, h - 0.040]])], 96, 0.8));
   if (T2) lip.push(lathe([[0.222, h - 0.0345], [0.2285, h - 0.0345], [0.2315, h - 0.032], [0.2335, h - 0.026], [0.238, h - 0.010], [0.2415, h - 0.0055], [0.246, h - 0.004], [FL - 0.003, h - 0.0005], [FL, h - 0.001], [FL + 0.0005, h - 0.004], [FL - 0.001, h - 0.010]], 128));

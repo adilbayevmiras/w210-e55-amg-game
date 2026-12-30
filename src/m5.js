@@ -7,7 +7,9 @@ export const RIMS_M5 = [
   { id: 'base', name: 'Заводские R16, 15 спиц (обычная «пятёрка»)', short: 'Заводские R16', J: [7, 7], et: [20, 20], tyre: [[225, 55], [225, 55]], inch: 16, pcd: '5×120' },
 ];
 export const RIMS_S500 = [
-  { id: 'stock', name: 'Заводские R17 (штатные W220)', short: 'Заводские R17', J: [7.5, 7.5], et: [46, 46], tyre: [[225, 55], [225, 55]] },
+  { id: 'stock', name: 'R17, пять двойных лучей', short: 'R17, двойные лучи', J: [7.5, 7.5], et: [46, 46], tyre: [[225, 55], [225, 55]] },
+  { id: 'hole7', name: 'Заводские R16 «ромашки», семь окон (дорестайлинг)', short: 'Ромашки R16', J: [7.5, 7.5], et: [46, 46], tyre: [[225, 60], [225, 60]], draw: { geo: 'hole7', half: [0.1015, 0.1015], tw: [0.1125, 0.1125], fl: 0.2285, inch: 16, k: 0.93, drf: 0.215 } },
+  { id: 'spoke7', name: 'Заводские R16, семь лучей (рестайлинг)', short: 'Ромашки R16, рестайлинг', J: [7.5, 7.5], et: [46, 46], tyre: [[225, 60], [225, 60]], draw: { geo: 'spoke7', half: [0.1015, 0.1015], tw: [0.1125, 0.1125], fl: 0.2285, inch: 16, k: 0.93, drf: 0.215 } },
   { id: 'star5', name: 'AMG R18, пять широких лучей', short: 'AMG R18, 5 лучей', J: [8.5, 9.5], et: [44, 46], tyre: [[245, 45], [275, 40]] },
 ];
 // what a wheel of each car is made of and which drawn wheel it can wear
@@ -30,8 +32,10 @@ function prepare(vis) {
   return W;
 }
 export function setRimsM5(vis, id) {
-  const C = WH[vis.kind], R = C.list.find(r => r.id === id) || C.list[0]; vis.rimId = R.id; const W = prepare(vis), base = R.id === C.drawn, RK = C.R / 0.336;
-  if (base && !vis.m5mat) vis.m5mat = { r: new THREE.MeshPhysicalMaterial({ color: C.col, metalness: 0.7, roughness: 0.4, envMapIntensity: 1.1, side: THREE.DoubleSide, vertexColors: true, clearcoat: 0.4 }), d: new THREE.MeshPhysicalMaterial({ color: 0x34373b, metalness: 0.6, roughness: 0.5, envMapIntensity: 0.5, side: THREE.DoubleSide, vertexColors: true }), t: tyreMaterials(C.list[1].tyre[0], C.inch) };
+  const C0 = WH[vis.kind], R = C0.list.find(r => r.id === id) || C0.list[0], C = R.draw ? { ...C0, ...R.draw } : C0; vis.rimId = R.id; const W = prepare(vis), base = !!R.draw || R.id === C.drawn, RK = C.R / 0.336;
+  if (base && !vis.m5mat) vis.m5mat = { r: new THREE.MeshPhysicalMaterial({ color: C.col, metalness: 0.7, roughness: 0.4, envMapIntensity: 1.1, side: THREE.DoubleSide, vertexColors: true, clearcoat: 0.4 }), d: new THREE.MeshPhysicalMaterial({ color: 0x34373b, metalness: 0.6, roughness: 0.5, envMapIntensity: 0.5, side: THREE.DoubleSide, vertexColors: true }) };
+  if (vis.m5mat) { const seven = id === 'hole7' || id === 'spoke7'; vis.m5mat.r.color.setHex(seven ? 0x8b8e92 : C.col); vis.m5mat.r.roughness = seven ? .34 : .4; vis.m5mat.r.metalness = seven ? .8 : .7; }   // factory silver is darker than the AMG paint
+  if (base) { const T = vis.m5tyre = vis.m5tyre || {}; vis.m5mat.t = T[R.id] = T[R.id] || tyreMaterials(R.tyre[0], C.inch); }
   vis.tyreMats = vis.tyreMats || {}; if (base) { vis.tyreMats.m5 = vis.m5mat.t; vis.rimMats = { r: vis.m5mat.r, d: vis.m5mat.d }; }
   for (const k of K) {
     const w = W[k], out = k[1] === 'L' ? -1 : 1; for (const o of w.stock) o.visible = !base; if (w.own) { w.spn.remove(w.own); w.own = null; }
