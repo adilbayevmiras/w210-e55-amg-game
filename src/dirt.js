@@ -5,6 +5,15 @@ const G = [58, 28, 28], MIN = [-2.80, 0.0, -1.18], SIZE = [5.4, 2.05, 2.36];
 const data = new Uint8Array(G[0] * G[1] * G[2] * 4); for (let i = 0; i < data.length; i += 4) data[i + 1] = 255;
 const tex = new THREE.Data3DTexture(data, ...G); tex.format = THREE.RGBAFormat; tex.type = THREE.UnsignedByteType; tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.unpackAlignment = 1; tex.needsUpdate = true;
 const U = { uDirt: { value: 0 }, uDirtCol: { value: new THREE.Color(0x4a3f33) }, uCarInv: { value: new THREE.Matrix4() }, uWash: { value: tex }, uWashMin: { value: new THREE.Vector3(...MIN) }, uWashSize: { value: new THREE.Vector3(...SIZE) }, uWashOn: { value: 0 }, uRain: { value: 0 }, uDT: { value: 0 }, uCabin: { value: 0 }, uFill: { value: new THREE.Color(0) }, uCabA: { value: new THREE.Vector4() }, uCabB: { value: new THREE.Vector4() }, uCabC: { value: new THREE.Vector4() }, uArch: { value: new THREE.Vector2(0.62, -1.95) } };   // one set: only the player's car drives it
+// paint reflects the road next to the car, and that road lies in the car's own shadow: without this the lower half of a dark car mirrored sunlit asphalt and looked see-through
+const PAINTENV = `#include <lights_fragment_maps>
+          #ifdef USE_ENVMAP
+            { float ry = inverseTransformDirection(reflect(-geometryViewDir, normal), viewMatrix).y, k = mix(0.16, 1.0, smoothstep(-0.32, 0.06, ry)); radiance *= mix(k, 1.0, 0.35); iblIrradiance *= mix(0.40, 1.0, smoothstep(-0.95, 0.15, inverseTransformDirection(normal, viewMatrix).y));
+              #ifdef USE_CLEARCOAT
+                clearcoatRadiance *= k;
+              #endif
+            }
+          #endif`;
 const done = new WeakSet(), lit = new WeakSet();
 // light that comes in through the windows and bounces around the cabin: stronger near the glass, weaker in the footwells
 const CABHEAD = 'uniform float uCabin; uniform vec3 uFill; uniform vec4 uCabA, uCabB, uCabC; varying vec3 vCar;', CABIN = `float zl = vCar.y < uCabA.w ? uCabA.x : mix(uCabA.y, uCabA.z, (vCar.y - uCabA.w) / (uCabB.y - uCabA.w)), cabin = uCabin * step(abs(vCar.z), zl) * step(uCabB.x, vCar.y) * step(vCar.y, uCabB.y) * step(vCar.x, uCabB.z - (vCar.y - uCabC.x) * uCabB.w - 0.05) * step(uCabC.y + max(0.0, vCar.y - uCabC.z) * uCabC.w + 0.05, vCar.x);`;
@@ -25,7 +34,7 @@ export class Dirt {
     const native = /^(lc300|x7)$/.test(this.vis.kind);
     this.vis.root.traverse(o => { if (!o.isMesh || /interior|steering|chassis0(0[1-9]1|17|20|21|23)/i.test(o.name)) return; for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
       if (!m || !m.isMeshStandardMaterial || done.has(m) || lit.has(m) || o.userData.own || (m.emissiveMap && m.map === m.emissiveMap) || /interior|steering/i.test(m.name || '')) continue; done.add(m);
-      const prev = m.onBeforeCompile, key = m.customProgramCacheKey(); m.onBeforeCompile = function (sh, r) { prev && prev.call(this, sh, r); Object.assign(sh.uniforms, U);
+      const noCab = this.vis.kind === 'w220' && m === this.vis.paint, paint = m === this.vis.paint || (m.metalness < 0.5 && !m.transparent && !/tire|tyre/i.test(m.name || '')), prev = m.onBeforeCompile, key = m.customProgramCacheKey(); m.onBeforeCompile = function (sh, r) { prev && prev.call(this, sh, r); Object.assign(sh.uniforms, U);
         sh.vertexShader = 'uniform mat4 uCarInv; varying vec3 vCar;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vCar = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
         sh.fragmentShader = `uniform float uDirt, uWashOn, uRain, uDT; ${CABHEAD} uniform vec2 uArch; uniform vec3 uDirtCol, uWashMin, uWashSize; uniform highp sampler3D uWash;
           ${GRAINF}
@@ -33,7 +42,7 @@ export class Dirt {
           float dN(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(dH(i), dH(i + vec3(1,0,0)), f.x), mix(dH(i + vec3(0,1,0)), dH(i + vec3(1,1,0)), f.x), f.y), mix(mix(dH(i + vec3(0,0,1)), dH(i + vec3(1,0,1)), f.x), mix(dH(i + vec3(0,1,1)), dH(i + vec3(1,1,1)), f.x), f.y), f.z); }
         ` + sh.fragmentShader.replace('#include <lights_physical_fragment>', `
           // W210: surfaces inside the cabin (door cards, pillars, dashboard) stay dry and clean
-          ${CABIN}
+          ${CABIN}${noCab ? ' cabin = 0.0;' : ''}
           vec4 wsh = uWashOn > 0.5 ? texture(uWash, (vCar - uWashMin) / uWashSize) : vec4(0.0, 1.0, 0.0, 0.0);
           #ifndef NO_DIRT
           if (cabin > 0.5 && abs(vCar.z) < zl - 0.07) { wsh = vec4(0.0); }   // the outer skin of the doors is not the cabin
@@ -64,8 +73,8 @@ export class Dirt {
           #include <lights_physical_fragment>
           #ifdef USE_CLEARCOAT
             material.clearcoat *= 1.0 - clamp(vDirtK * 1.5, 0.0, 1.0); material.clearcoat = max(material.clearcoat, wax);
-          #endif`).replace('void main() {', 'float vDirtK = 0.0;\nvoid main() {'); };
-      m.customProgramCacheKey = () => key + '|dirt5' + native; m.needsUpdate = true;
+          #endif`).replace('void main() {', 'float vDirtK = 0.0;\nvoid main() {'); if (paint) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', PAINTENV); };
+      m.customProgramCacheKey = () => key + '|dirt7' + native + paint + noCab; m.needsUpdate = true;
     } });
     // seats, dashboard, door cards: they take no dirt, only the cabin light
     if (this.vis.kind === 'w210' || this.vis.det) this.vis.root.traverse(o => { if (!o.isMesh || Array.isArray(o.material)) return; const m = o.material; if (!m.isMeshStandardMaterial || done.has(m) || lit.has(m)) return; lit.add(m); const own = !!o.userData.own, prev = m.onBeforeCompile, key = m.customProgramCacheKey();

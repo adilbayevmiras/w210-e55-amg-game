@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { G, SPECS } from './physics.js';
 import { META } from './carmeta.js';
 import { Dirt } from './dirt.js';
+import { extS500 } from './s500ext.js';
 import { Windscreen } from './windscreen.js';
 import { Damage } from './damage.js';
 import { DETAIL, detailCar } from './detail.js';
@@ -183,6 +184,7 @@ export class CarVisual {
       if (this.fogLight) this.fogLight.position.set(isW ? 2.36 : this.meta.box[1] - 0.05, FOG_H, 0); if (this.fogLight) { this.fogLight.map = wFog.tex; this.fogLight.target.position.set(14, FOG_H, 0); this.root.add(this.fogLight, this.fogLight.target); }
     }
     if (det) this.ws = new Windscreen(this, isW ? null : { glass: this.glassFront, arms: this.det.arms });
+    if (this.kind === 'w220') extS500(this);
     if (isW) this.hangDoorSkins();
     this.dirt = new Dirt(this);
     slimCar(this);
@@ -330,7 +332,7 @@ export class CarVisual {
   // mirror glass. From the driver's seat the mirrors show a live rear view (one small rear camera rendered by main.js,
   // each mirror cropping its own part of it, mirrored); from outside they are chrome reflecting the cube map.
   assignMirrors() {
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xdfe4e8, metalness: 1, roughness: 0.02, envMapIntensity: 1.0, side: THREE.DoubleSide }); this.metalMats.push(chrome);
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xaab0b6, metalness: 1, roughness: 0.02, envMapIntensity: 0.8, side: THREE.DoubleSide }); this.metalMats.push(chrome);
     const live = new THREE.MeshBasicMaterial({ color: 0xc8ccd0, side: THREE.DoubleSide }); this.mirrorChrome = chrome; this.mirrorLive = live; this.mirrorParts = []; this.mirrors = [];
     this.root.updateMatrixWorld(true);
     const inv = new THREE.Matrix4().copy(this.root.matrixWorld).invert();
