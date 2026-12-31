@@ -87,7 +87,7 @@ function build(vis, cell) {
     g.setIndex(keep.length > 65535 ? new THREE.Uint32BufferAttribute(J, 1) : new THREE.Uint16BufferAttribute(J, 1)); g.computeBoundingSphere();
     const q = new THREE.Mesh(g, REST[S.two ? 1 : 0]); q.name = 'lite'; q.userData.keep = true; q.userData.nodent = true; q.receiveShadow = true; q.raycast = () => {}; S.own.add(q); add.push(q);
   }
-  const sw = []; for (const o of swap) { const g = o.geometry, J = Array.from(reduce(g.attributes.position, g.attributes.normal, g.index.array, cell * 0.6 / o.matrixWorld.getMaxScaleOnAxis(), 9)); if (J.length > g.index.count * 0.8) continue; const h = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) h.setAttribute(k, a); h.setIndex(g.attributes.position.count > 65535 ? new THREE.Uint32BufferAttribute(J, 1) : new THREE.Uint16BufferAttribute(J, 1)); h.boundingSphere = g.boundingSphere; h.boundingBox = g.boundingBox; sw.push({ o, full: g, lite: h }); }
+  const sw = []; for (const o of swap) { const g = o.geometry, J = Array.from(reduce(g.attributes.position, g.attributes.normal, g.index.array, cell * (vis.kind === 'w220' && o.material === vis.paint && cell < 0.002 ? 0.22 : 0.6) / o.matrixWorld.getMaxScaleOnAxis(), 9)); if (J.length > g.index.count * 0.8) continue; const h = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) h.setAttribute(k, a); h.setIndex(g.attributes.position.count > 65535 ? new THREE.Uint32BufferAttribute(J, 1) : new THREE.Uint16BufferAttribute(J, 1)); h.boundingSphere = g.boundingSphere; h.boundingBox = g.boundingBox; sw.push({ o, full: g, lite: h }); }
   return { hide, add, sw, on: false, rim: vis.rimId };
 }
 // made ahead of the drive, so that the first metres do not stutter
@@ -96,4 +96,6 @@ export function setLite(vis, on, cell = 0.002) {
   let L = vis.lite; if (L && (L.rim !== vis.rimId || (on && L.cell !== cell))) { apply(L, false); for (const q of L.add) { q.removeFromParent(); q.geometry.dispose(); } L = vis.lite = null; }
   if (!L) { if (!on) return; L = vis.lite = build(vis, cell); L.cell = cell; } if (L.on !== on) apply(L, on);
 }
+// crash damage changes the real parts themselves: the copy goes away first and is made anew once the car is whole again
+export function dropLite(vis) { const L = vis.lite; if (!L) return 0; apply(L, false); for (const q of L.add) { q.removeFromParent(); q.geometry.dispose(); } vis.lite = null; return L.cell; }
 function apply(L, on) { L.on = on; for (const o of L.hide) o.layers.mask = on ? 0 : 1; for (const q of L.add) q.visible = on; for (const s of L.sw) { if (on && s.o.geometry !== s.full) continue; s.o.geometry = on ? s.lite : s.full; } }
