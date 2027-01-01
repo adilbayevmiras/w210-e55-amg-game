@@ -709,7 +709,7 @@ export class CarVisual {
     const cy = Math.cos(car.yaw), sy = Math.sin(car.yaw);
     this.indLOn = indL; this.indROn = indR;
     const SP = this.spec, cgx = SP.cgx;
-    this.root.position.set(car.x - cy * cgx, 0, -(car.y - sy * cgx)); this.root.rotation.y = car.yaw;
+    this.root.position.set(car.x - cy * cgx, car.snowY || 0, -(car.y - sy * cgx)); this.root.rotation.y = car.yaw;
     if (dt > 0) {
       const wn = 2 * Math.PI * 1.5, z = 0.55, sub = 4, h = dt / sub;
       for (let k = 0; k < sub; k++) {

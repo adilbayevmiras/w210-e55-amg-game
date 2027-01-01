@@ -180,6 +180,9 @@ body.lm #offroad{display:none!important}
 #seatui .chip{padding:0 10px;font-size:12px}.seathint{font-size:12px;line-height:1.35;color:#c3cad4}
 @media (max-height:460px){#seatui{top:calc(max(10px,env(safe-area-inset-top)) + 52px);right:118px;max-height:calc(100dvh - 70px);gap:4px;padding:10px}.seathint{display:none}}
 body.washing #seatbtn{display:none}
+/* from the driver's seat the real panel of the car is in view: the numbers move up and never cover it */
+body.cabin .hud{bottom:auto;top:calc(max(10px,env(safe-area-inset-top)) + 96px)}
+@media (max-width:1000px),(max-height:500px){body.cabin .hud{top:calc(max(10px,env(safe-area-inset-top)) + 46px)}body.cabin #spd{font-size:34px}body.cabin #gear{font-size:20px}body.cabin #toast{top:calc(max(10px,env(safe-area-inset-top)) + 112px)}}
 #washgo{position:fixed;left:50%;bottom:32%;transform:translateX(-50%);z-index:30;height:54px;padding:0 26px;border-radius:16px;border:0;background:#1b78e0;color:#fff;font:800 18px Montserrat,Arial,sans-serif;cursor:pointer}
 #washgo[hidden]{display:none}
 #washui{display:none;position:fixed;left:14px;bottom:14px;z-index:30;width:min(360px,calc(100vw - 28px));padding:14px;border-radius:18px;background:rgba(10,14,20,.86);border:1px solid var(--line);color:#eef3f8;touch-action:none}
@@ -318,6 +321,6 @@ body.washing #washui{display:block}body.washing .hud,body.washing .top,body.wash
     <p style="margin-top:12px">На телефоне — кнопки на экране. Нажмите, чтобы продолжить.</p>
   </div>
 </div>
-<script src="game.js?v=01c28718"></script>
+<script src="game.js?v=4ba28b83"></script>
 </body>
 </html>

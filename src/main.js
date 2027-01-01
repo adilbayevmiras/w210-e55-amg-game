@@ -67,7 +67,7 @@ const autoQuality = () => {
 };
 const gfx = new Graphics(renderer, scene, camera, QUALITY[store.get('quality', '')] ? store.get('quality', '') : autoQuality());
 const PACE = { cap: store.get('fps', 60) === 30 ? 30 : 60, hz: 60, k: 0, prev: 0, s: [], drawn: 0 };
-gfx.eco = store.get('fps', 60) === 30; gfx.up = store.get('up', '') in UPSCALE ? store.get('up', '') : 'quality'; scene.add(gfx.sky); let dayEnv = gfx.bakeEnv();
+gfx.eco = store.get('fps', 60) === 30; gfx.up = store.get('up', '') in UPSCALE ? store.get('up', '') : gfx.q === 'low' ? 'quality' : 'live'; scene.add(gfx.sky); let dayEnv = gfx.bakeEnv();
 const cubeRT = new THREE.WebGLCubeRenderTarget(128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
 const cubeCam = new THREE.CubeCamera(0.5, 1800, cubeRT); scene.add(cubeCam); let cubeN = 0, cubeFace = 0, cubeIdle = 0, cubeDone = false;
 // live reflections of the street on the paint, glass and chrome (high / ultra): a cube map around the player's car, refreshed every few frames
@@ -141,7 +141,7 @@ const smoke = new Smoke(scene, 1100);
 const SKID_N = 2000;
 const skids = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.22, 0.62).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x15161a, transparent: true, opacity: 0.38, depthWrite: false }), SKID_N);
 skids.frustumCulled = false; scene.add(skids);
-const weather = new Weather(scene);
+const cakeC = new THREE.Color(0xdfe6ee); const weather = new Weather(scene, renderer);
 const washM = new WashMode(scene, renderer.domElement, (m, s) => {
   $('washtools').innerHTML = TOOLS.map(([k, n], i) => `<button class="chip${m.tool === k ? ' sel' : ''}" data-tool="${k}">${i + 1}. ${n}</button>`).join('');
   $('washtools').querySelectorAll('[data-tool]').forEach(b => b.onpointerdown = e => { e.preventDefault(); m.tool = b.dataset.tool; m.render(); });
@@ -443,7 +443,7 @@ function buildMenu() {
   $('quality').innerHTML = Object.entries(QUALITY).map(([id, q]) => `<button class="chip${id === gfx.q ? ' sel' : ''}" data-q="${id}">${q.label}</button>`).join('');
   $('quality').querySelectorAll('[data-q]').forEach(b => b.onclick = () => { gfx.setQuality(b.dataset.q); store.set('quality', b.dataset.q); applyShadowQuality(); resize(); if (GAME.track) applyView(); buildMenu(); });
   $('upsc').innerHTML = Object.entries(UPSCALE).map(([id, u]) => `<button class="chip${id === gfx.up ? ' sel' : ''}" data-up="${id}">${u[0]}</button>`).join('');
-  $('upsc').querySelectorAll('[data-up]').forEach(b => b.onclick = () => { gfx.up = b.dataset.up; store.set('up', gfx.up); gfx.scale = 1; GAME.dyn = null; gfx.setQuality(gfx.q); resize(); buildMenu(); });
+  $('upsc').querySelectorAll('[data-up]').forEach(b => b.onclick = () => { gfx.up = b.dataset.up; gfx.noLive = false; store.set('up', gfx.up); gfx.scale = 1; GAME.dyn = null; gfx.setQuality(gfx.q); resize(); buildMenu(); });
   $('fpscap').innerHTML = [[60, '60 кадров'], [30, '30 кадров · для стрима']].map(([c, t]) => `<button class="chip${c === PACE.cap ? ' sel' : ''}" data-cap="${c}">${t}</button>`).join('');
   $('fpscap').querySelectorAll('[data-cap]').forEach(b => b.onclick = () => { setCap(+b.dataset.cap); buildMenu(); });
   $('modes').innerHTML = MODES[GAME.mapId].map(([id, n]) => `<button class="chip${id === GAME.mode ? ' sel' : ''}" data-mode="${id}">${net.active ? n.replace('с ботом', 'с друзьями').replace('Против бота', 'Друг против друга') : n}</button>`).join('');
@@ -476,7 +476,7 @@ function openMenu() { GAME.paused = true; buildMenu(); $('intro').hidden = false
 
 const HUDM = { mode: (() => { try { return localStorage.getItem('hud_mode') || 'full'; } catch (_) { return 'full'; } })() };
 function applyHud() {
-  document.body.classList.toggle('hud-mini', HUDM.mode === 'mini'); document.body.classList.toggle('hud-off', HUDM.mode === 'off');
+  document.body.classList.toggle('hud-mini', HUDM.mode === 'mini' || HUDM.mode === 'full' && document.body.classList.contains('cabin')); document.body.classList.toggle('hud-off', HUDM.mode === 'off');
   const b = document.getElementById('b-hud'); if (b) b.textContent = { full: 'Панель: полная', mini: 'Панель: мини', off: 'Панель: скрыта' }[HUDM.mode];
   try { localStorage.setItem('hud_mode', HUDM.mode); } catch (_) {}
 }
@@ -686,7 +686,7 @@ function freeReset() { FREE.yaw = Math.PI; FREE.pitch = 0.28; FREE.dist = 7.5; }
   cv.addEventListener('wheel', e => { if (!isFree()) return; FREE.dist = Math.max(GAME.hoodView ? 0.9 : 2.6, Math.min(40, FREE.dist * Math.exp(e.deltaY * 0.0015))); e.preventDefault(); }, { passive: false });
 }
 // eyes of the driver: place and direction set by the player
-const SEAT = new SeatCam($('c'), { on: () => GAME.cam === 3 && GAME.started && !GAME.paused && !GAME.hoodView && !washM.on && !CAMS[3][GAME.carId]?.skip, id: () => GAME.carId, eye: () => (CAMS[3][GAME.carId]?.off || CAMS[3].off), rear: () => !!GAME.player?.vis.parts?.Door_LR }, store);
+const SEAT = new SeatCam($('c'), { on: () => GAME.cam === 3 && GAME.started && !GAME.paused && !GAME.hoodView && !washM.on && !CAMS[3][GAME.carId]?.skip, id: () => GAME.carId, eye: () => (CAMS[3][GAME.carId]?.off || CAMS[3].off), rear: () => !!GAME.player?.vis.parts?.Door_LR, hud: () => applyHud() }, store);
 const camPos = new THREE.Vector3(-8, 3, 0), camLook = new THREE.Vector3();
 function updateCamera(dt, t) {
   if (CAMS[GAME.cam][GAME.carId]?.skip) GAME.cam = 0;
@@ -848,7 +848,7 @@ function tick(dt) {
       if (!e.isBot && GAME.mapId === 'drag' && ctl.thr > 0.3 && GAME.countT < 1.5 && !GAME.falseStart) { GAME.falseStart = true; tr.setTree(4); toast('Фальстарт!'); }
       ctl.brk = 1; if (e.isBot) ctl.thr = GAME.countT < 0.6 ? 0.25 : 0;           // bot brings revs up before the green
     }
-    if (tr.city || weather.id !== 'clear') { const c = e.car, a = Math.cos(c.yaw), b = Math.sin(c.yaw), W = c.spec.wpos; if (weather.id === 'snow') for (let i = 0; i < 4; i++) c.depth[i] = weather.depthAt(c.x + W[i][0] * a - W[i][1] * b, c.y + W[i][0] * b + W[i][1] * a, c.surfaceMu[i]); else c.depth.fill(0); }
+    if (tr.city || weather.id !== 'clear') { const c = e.car, a = Math.cos(c.yaw), b = Math.sin(c.yaw), W = c.spec.wpos; if (weather.id === 'snow') for (let i = 0; i < 4; i++) { const ld = 0.34 * (Math.abs(c.vx) > 0.15 ? Math.sign(c.vx) : c.reverse ? -1 : 1); c.depth[i] = weather.depthAt(c.x + (W[i][0] + ld) * a - W[i][1] * b, c.y + (W[i][0] + ld) * b + W[i][1] * a, c.surfaceMu[i]); } else c.depth.fill(0); }
     if (e.isBot && GAME.mapId === 'drag' && GAME.phase === 'go' && GAME.simT - GAME.goT < e.react) ctl = { thr: 0, brk: 1, steer: 0, hand: 0 };
     e.ctl = ctl; e.car.lineLock = !!ctl.burn;
     const n = tr.nearest(e.car.x, e.car.y, e.idx); e.idx = n.i; e.lat = n.lat; e.n = n;
@@ -947,8 +947,6 @@ function frame(now) {
     for (let i = 0; i < 4; i++) {
       const slide = Math.abs(e.car.kap[i]) > 0.18 || Math.abs(e.car.alpha[i]) > 0.16;
       const wx = e.car.x + WPOS[i][0] * cy - WPOS[i][1] * sy, wy = e.car.y + WPOS[i][0] * sy + WPOS[i][1] * cy;
-      if (weather.id === 'snow' && dt > 0 && (e.car.speed > 0.4 || slide)) weather.track1(e, i, wx, wy, e.car.yaw);
-      if (weather.id === 'snow' && dt > 0 && e.car.speed < 2.2) { const sp = e.car.w[i] * (i < 2 ? e.car.spec.rf : e.car.spec.rr) - e.car.vx; if (Math.abs(sp) > 1.6 && e.car.depth[i] > 0.03) weather.throwSnow(e, i, wx, wy, e.car.yaw, Math.abs(sp), Math.sign(sp), dt); }
       if (slide && weather.id === 'clear' && e.car.speed > 2 && e.car.surfaceMu[i] > 0.9 && dt > 0) {
         e.sk = e.sk || [null, null, null, null]; const lp = e.sk[i];
         if (!lp || Math.hypot(wx - lp[0], wy - lp[1]) > 0.45) { tmpQ.setFromAxisAngle(yAxis, e.car.yaw + Math.PI / 2); tmpV.set(wx, 0.052, -wy); tmpM.compose(tmpV, tmpQ, tmpS); skids.setMatrixAt(skidI, tmpM); skidI = (skidI + 1) % SKID_N; skids.instanceMatrix.needsUpdate = true; e.sk[i] = [wx, wy]; }
@@ -958,7 +956,10 @@ function frame(now) {
   mpFrame(dt, now);
   if (P.vis.blinkOn !== GAME._lastBlink && (GAME.hazard || GAME.ind)) audio.tick(P.vis.blinkOn); GAME._lastBlink = P.vis.blinkOn;
   for (const e of GAME.ents) { if (!e.vis.root.visible) continue; const X = e.exf && e.exf.vis === e.vis ? e.exf : (e.exf = new ExhaustFx(e.vis)); X.update(dt, e.car, e.ctl || {}, weather.env, smoke, gfx.q === 'low' && e !== P); }
-  smoke.update(dt); weather.update(dt, camera.position, tmpV.set(car.vx * Math.cos(car.yaw) - car.vy * Math.sin(car.yaw), 0, -(car.vx * Math.sin(car.yaw) + car.vy * Math.cos(car.yaw))), { interior: !!CAMS[GAME.cam].rigid, night: GAME.night, low: gfx.q === 'low', px: gfx.ih || renderer.domElement.height });
+  if (weather.id === 'snow' && weather.snow.near && dt > 0) { for (const e of GAME.ents) weather.drive(e, e.car, dt, e === P ? k => { audio.kerb(0.35 + 0.5 * k); GAME.shake = Math.max(GAME.shake || 0, 0.7 * k); } : null); for (const r of mp.remotes.values()) if (r.vis && r.ghost && r.vis.root.visible) weather.drive(r, r.ghost, dt); } else if (weather.id !== 'snow') for (const e of GAME.ents) e.car.snowY = (e.car.snowY || 0) * 0.9;
+  // snow sticks to the tyres and is thrown off on a clean road
+  { const k = weather.id === 'snow' ? 0.55 * (P.caked || 0) : 0; if (Math.abs(k - (P.cakeK || 0)) > 0.02) { P.cakeK = k; for (const mt of Object.values(P.vis.tyreMats || {})) for (const m of [].concat(mt)) if (m?.color) { m.userData.c0 = m.userData.c0 || m.color.clone(); m.color.copy(m.userData.c0).lerp(cakeC, k); } } }
+  smoke.update(dt); weather.update(dt, camera.position, tmpV.set(car.vx * Math.cos(car.yaw) - car.vy * Math.sin(car.yaw), 0, -(car.vx * Math.sin(car.yaw) + car.vy * Math.cos(car.yaw))), { interior: !!CAMS[GAME.cam].rigid, night: GAME.night, low: gfx.q === 'low', px: gfx.ih || renderer.domElement.height, car, q: gfx.q });
   tr.update(P.n ? P.n.s : 0, car); GAME.traffic?.update(dt, car, GAME.ents.map(e => e.car), (performance.now() - tr.t0) / 1000, GAME.night, { horn: () => audio.far(8), cam: camera });
   ground.position.set(car.x, -0.03, -car.y); ground.material.map.offset.set(car.x / 15, car.y / 15);
   gfx.sky.position.set(car.x, 0, -car.y); clouds.position.set(car.x, 0, -car.y); clouds.material.uniforms.uTime.value = now / 1000;
@@ -983,6 +984,7 @@ function frame(now) {
   workLamp(P.vis, car);
   if (!GAME.night) updateReflections(car); else GAME.player.vis.setEnvMap(null);
   updateMirrors();
+  { const W = gfx.world = gfx.world || { box: new THREE.Vector3(2.9, 1.7, 1.15) }, k = GAME.cam * 10 + (GAME.hoodView ? 1 : 0) + (GAME.look ? 2 : 0); W.car = P.vis.root; W.body = P.vis.parts.Body; W.speed = car.speed; W.wet = weather.id === 'rain' ? 1 : weather.id === 'ice' ? 0.55 : 0; W.dull = weather.id === 'rain' || weather.id === 'snow'; W.over = [weather.rain, weather.flakes]; W.movers = [...(GAME.traffic?.cars || []), ...GAME.ents.slice(1).map(e => e.car), ...[...mp.remotes.values()].map(q => q.ghost).filter(Boolean)]; W.cut = k !== W.k; W.k = k; const B = P.vis.meta?.box; if (B) W.box.set(Math.max(Math.abs(B[0]), Math.abs(B[1])) + 0.12, (B[3] || 1.5) + 0.12, B[2] / 2 + 0.14); }
   renderer.info.reset(); renderer.shadowMap.needsUpdate = true; gfx.timed(() => gfx.render());
   // adaptive resolution: keep phones near 60 fps (or at least smooth) without the user touching settings
   // the player's own car always keeps its full model; only a phone that cannot hold 30 frames with everything else turned down gets the light copy
@@ -991,7 +993,7 @@ function frame(now) {
     if (D.acc > 1.6 && !GAME.manual && GAME.started && !GAME.paused) { const T = Math.max(PACE.cap, PACE.hz / Math.max(1, Math.floor((PACE.hz + 4) / PACE.cap))) / 60; const fps = D.n / D.acc; D.acc = 0; D.n = 0; GAME.fps = Math.round(fps);
       const room = 1000 / (60 * T), hot = gfx.gpu > room * 0.6, cool = !gfx.gpu || gfx.gpu < room * 0.38;   // the chip should rest about half of the time: that is what keeps the laptop and the phone cool
       if (fps >= 48 * T && hot) { D.good = 0; if ((gfx.scale || 1) > 0.9) gfx.setScale(Math.max(0.9, (gfx.scale || 1) - 0.05)); else if (D.lod > 0.85) { D.lod -= 0.05; applyLod(); } }   // smooth but warm: save only what the eye does not notice
-      else if (fps < 48 * T) { D.good = 0; gfx.dire = fps < 36 * T; if (gfx.atFloor && gfx.q === 'low' && D.lod <= 0.71 && fps < 30 * T) D.lite = true; if (!gfx.atFloor || (gfx.dire && !gfx.atMin)) gfx.setScale((gfx.scale || 1) - (fps < 32 * T ? 0.14 : 0.07)); else if ((fps < 44 * T || gfx.gpu > room * 0.75) && D.lod > 0.7) { D.lod -= 0.15; applyLod(); } else if (fps < 42 * T && ++D.slow >= 2 && !store.get('quality', '') && gfx.q !== 'low') { D.slow = 0; gfx.setQuality(gfx.q === 'high' || gfx.q === 'ultra' ? 'medium' : 'low'); applyShadowQuality(); resize(); D.lod = 1; D.warm = 0; applyView(); toast('Графика проще: так плавнее'); } else if (fps < 42 * T && PACE.cap === 60 && D.slow >= 3) { PACE.cap = 30; D.slow = 0; toast('Включил ровные 30 кадров: устройству тяжело'); } }
+      else if (fps < 48 * T) { D.good = 0; gfx.dire = fps < 36 * T; if (gfx.atFloor && gfx.q === 'low' && D.lod <= 0.71 && fps < 30 * T) D.lite = true; if (!gfx.atFloor || (gfx.dire && !gfx.atMin)) gfx.setScale((gfx.scale || 1) - (fps < 32 * T ? 0.14 : 0.07)); else if ((fps < 44 * T || gfx.gpu > room * 0.75) && D.lod > 0.7) { D.lod -= 0.15; applyLod(); } else if (fps < 44 * T && gfx.live) { gfx.noLive = true; resize(); toast('Живая картинка тяжела для устройства: включил обычную'); } else if (fps < 42 * T && ++D.slow >= 2 && !store.get('quality', '') && gfx.q !== 'low') { D.slow = 0; gfx.setQuality(gfx.q === 'high' || gfx.q === 'ultra' ? 'medium' : 'low'); applyShadowQuality(); resize(); D.lod = 1; D.warm = 0; applyView(); toast('Графика проще: так плавнее'); } else if (fps < 42 * T && PACE.cap === 60 && D.slow >= 3) { PACE.cap = 30; D.slow = 0; toast('Включил ровные 30 кадров: устройству тяжело'); } }
       else if (fps > 56 * T && cool && ++D.good >= 2) { D.good = 0; D.slow = 0; if (D.lod < 1) { D.lod = Math.min(1, D.lod + 0.1); applyLod(); } else gfx.setScale((gfx.scale || 1) + 0.06); } } }
 }
 
@@ -1259,7 +1261,7 @@ window.__game = {
   net: () => ({ active: net.active, code: net.code, isHost: net.isHost, id: net.id, roster: net.roster(), session: mp.session, fins: [...mp.fins.values()],
     remotes: [...mp.remotes.values()].map(r => ({ name: r.name, car: r.car, vis: !!r.vis, visible: !!(r.vis && r.vis.root.visible), x: r.ghost ? +r.ghost.x.toFixed(2) : null, y: r.ghost ? +r.ghost.y.toFixed(2) : null, n: r.buf.length, fin: r.fin, ind: r.vis ? r.vis.L.indL.some(m => m.emissiveIntensity > 0) || r.vis.blinkOn : false })) }),
   mpHost: () => mpHost(), mpJoin: code => { $('mpcode').value = code; return mpJoin(); }, mpLeave: () => mpLeave(), mpName: n => { $('mpname').value = n; $('mpname').oninput(); },
-  seat: SEAT, lite(v) { GAME.forceLite = v; }, mpFinish(t) { GAME.player.finished = true; GAME.player.finishT = t; if (!GAME.result) GAME.result = { winner: GAME.player, t }; }, cams: () => CAMS.map((c, i) => ({ i, name: c.name, skip: !!c[GAME.carId]?.skip })),
+  seat: SEAT, gfx, upscale(u) { gfx.up = u; gfx.scale = 1; GAME.dyn = null; gfx.setQuality(gfx.q); resize(); }, lite(v) { GAME.forceLite = v; }, mpFinish(t) { GAME.player.finished = true; GAME.player.finishT = t; if (!GAME.result) GAME.result = { winner: GAME.player, t }; }, cams: () => CAMS.map((c, i) => ({ i, name: c.name, skip: !!c[GAME.carId]?.skip })),
   pick(nx, ny) {   // debug: which car mesh is under a screen point (NDC)
     const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(nx, ny), camera);
     const inv = GAME.player.vis.root.matrixWorld.clone().invert(); return rc.intersectObject(GAME.player.vis.root, true).slice(0, 4).map(h => ({ p: h.point.clone().applyMatrix4(inv).toArray().map(x => +x.toFixed(3)), nrm: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).transformDirection(inv).toArray().map(x => +x.toFixed(3)) : null, uv: h.uv ? [h.uv.x, h.uv.y].map(x => +x.toFixed(3)) : null, n: h.object.name, m: (Array.isArray(h.object.material) ? h.object.material[0] : h.object.material).name || h.object.material.type, op: h.object.material.opacity, tr: h.object.material.transparent, d: +h.distance.toFixed(2) }));

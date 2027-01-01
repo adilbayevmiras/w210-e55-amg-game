@@ -52,4 +52,4 @@ export class Upscaler {
     run(this.easu, tex, iw, ih, 0, this.mid); run(this.rcas, this.mid.texture, ow, oh, 0.55, null);
   }
 }
-export const UPSCALE = { quality: ['Качество', 0.77], balance: ['Баланс', 0.64], speed: ['Скорость', 0.5], off: ['Выкл', 1] };
+export const UPSCALE = { live: ['Живая картинка', 0.77], quality: ['Качество', 0.77], balance: ['Баланс', 0.64], speed: ['Скорость', 0.5], off: ['Выкл', 1] };

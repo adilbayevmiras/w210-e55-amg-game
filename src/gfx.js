@@ -7,6 +7,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { Upscaler, UPSCALE } from './upscale.js';
+import { Temporal } from './temporal.js';
 
 export const QUALITY = {
   ultra: { label: 'Ультра', pr: 2.0, mp: 6, shadow: 4096, shadowBox: 70, bloom: 0.5, grade: true },
@@ -48,6 +49,7 @@ const finishMat = () => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, 
 // the stock bloom without its last step (drawing itself back into the big multisampled picture)
 class Glow extends UnrealBloomPass {
   make(r, tex) {
+    if (!this.capped) { this.capped = true; const h = this.materialHighPassFilter; h.fragmentShader = h.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = min(texture2D( tDiffuse, vUv ), vec4(4.0));'); h.needsUpdate = true; for (const m of this.separableBlurMaterials) { const c = m.uniforms.gaussianCoefficients; if (c) { const n = c.value.length, sg = n / 2.7; c.value = c.value.map((_, i) => Math.exp(-0.5 * i * i / (sg * sg)) / sg * 0.399); } } }   // the stock blur is cut off at one sigma: every lamp got a square halo
     const Q = this.fsQuad, ac = r.autoClear; r.autoClear = false; const run = (m, t) => { Q.material = m; r.setRenderTarget(t); Q.render(r); };
     this.highPassUniforms.tDiffuse.value = tex; this.highPassUniforms.luminosityThreshold.value = this.threshold; run(this.materialHighPassFilter, this.renderTargetBright); let src = this.renderTargetBright;
     for (let i = 0; i < this.nMips; i++) { const m = this.separableBlurMaterials[i], u = m.uniforms; u.colorTexture.value = src.texture; u.direction.value = UnrealBloomPass.BlurDirectionX; run(m, this.renderTargetsHorizontal[i]); u.colorTexture.value = this.renderTargetsHorizontal[i].texture; u.direction.value = UnrealBloomPass.BlurDirectionY; run(m, this.renderTargetsVertical[i]); src = this.renderTargetsVertical[i]; }
@@ -114,6 +116,7 @@ export class Graphics {
     const d = window.devicePixelRatio || 1, desk = !matchMedia('(pointer: coarse)').matches, top = Math.min(d, desk && this.Q.bloom === 0 ? 1.5 : this.Q.pr);
     return Math.max(Math.min(1, d), Math.min(top, Math.sqrt(this.Q.mp * (this.eco ? 0.6 : 1) * 1e6 / Math.max(1, innerWidth * innerHeight))));
   }
+  get live() { return this.up === 'live' && !this.direct && !this.noLive; }
   k() { return (UPSCALE[this.up] || UPSCALE.off)[1]; }
   inner() { return this.ratio() * this.k() * (this.scale || 1); }   // what the 3D scene is drawn at
   outer() { if (this.direct || this.k() === 1) return this.inner(); return Math.max(this.inner(), Math.min(window.devicePixelRatio || 1, 2, Math.sqrt((this.q === 'ultra' ? 6e6 : 2.2e6) / Math.max(1, innerWidth * innerHeight)))); }
@@ -133,7 +136,7 @@ export class Graphics {
     if (this.bloom) { this.bloom.strength = 0.5; this.bloom.threshold = 1.5; this.bloom.radius = 0.45; }   // only real light sources glow, and only at night
     if (this.finish) { const u = this.finish.material.uniforms; u.night.value = n ? 1 : 0; u.vignette.value = n ? 0.42 : 0.3; }
   }
-  dropTargets() { for (const k of ['hdr', 'ldr', 'rt']) { this[k]?.dispose(); this[k] = null; } this.bloom?.dispose(); this.bloom = null; }
+  dropTargets() { this.temporal?.dispose(); for (const k of ['hdr', 'ldr', 'rt']) { this[k]?.dispose(); this[k] = null; } this.bloom?.dispose(); this.bloom = null; }
   resize(w, h) {
     const i = this.inner(); this.renderer.setPixelRatio(this.outer()); this.renderer.setSize(w, h, false); this.iw = Math.max(1, Math.floor(w * i)); this.ih = Math.max(1, Math.floor(h * i));
     if (this.composer) { this.hdr?.setSize(this.iw, this.ih); this.ldr?.setSize(this.iw, this.ih); this.bloom?.setSize(this.iw * this.Q.bloom, this.ih * this.Q.bloom); }
@@ -158,19 +161,21 @@ export class Graphics {
     const r = this.renderer;
     if (this.direct) r.render(this.scene, this.camera);
     else {
-      let tex;
+      let tex; const live = this.live; if (live !== this.wasLive) { this.dropTargets(); this.wasLive = live; if (this.Q.bloom > 0 && this.float && this.composer) this.bloom = new Glow(new THREE.Vector2(this.iw * this.Q.bloom, this.ih * this.Q.bloom), 0.45, 0.55, 0.9); this.setNight(this.night); } if (live) { this.temporal = this.temporal || new Temporal(r); this.temporal.shift(this.camera, this.iw, this.ih); }
+      const over = live ? (this.world?.over || []).filter(m => m.visible) : []; for (const m of over) m.visible = false;   // drops and flakes are finer than the memory of the filter: they are drawn on the finished picture
       if (this.composer) {
-        if (!this.hdr) { this.hdr = new THREE.WebGLRenderTarget(this.iw, this.ih, { type: this.float ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: 4 }); this.ldr = new THREE.WebGLRenderTarget(this.iw, this.ih, { depthBuffer: false }); this.bloom?.setSize(this.iw * this.Q.bloom, this.ih * this.Q.bloom); }
+        if (!this.hdr) { this.hdr = new THREE.WebGLRenderTarget(this.iw, this.ih, { type: this.float ? THREE.HalfFloatType : THREE.UnsignedByteType, samples: live ? 0 : 4 }); if (live) this.hdr.depthTexture = new THREE.DepthTexture(this.iw, this.ih, THREE.UnsignedIntType); this.ldr = new THREE.WebGLRenderTarget(this.iw, this.ih, { depthBuffer: false }); this.bloom?.setSize(this.iw * this.Q.bloom, this.ih * this.Q.bloom); }
         r.setRenderTarget(this.hdr); r.render(this.scene, this.camera); const u = this.finish.material.uniforms, glow = this.bloom && this.night; u.tBloom.value = glow ? this.bloom.make(r, this.hdr.texture) : null; u.bloomK.value = glow ? 1 : 0;
         u.tDiffuse.value = this.hdr.texture; u.toneMappingExposure.value = r.toneMappingExposure; r.setRenderTarget(this.ldr); this.finish.render(r); tex = this.ldr.texture;
       }
       else {
         // 8-bit picture in display colours, the same as drawing straight to the canvas (the flag makes three.js apply tone mapping and sRGB here too)
-        if (!this.rt) { this.rt = new THREE.WebGLRenderTarget(4, 4, { samples: 4 }); this.rt.texture.colorSpace = THREE.SRGBColorSpace; this.rt.texture.internalFormat = 'RGBA8'; this.rt.isXRRenderTarget = true; }
+        if (!this.rt) { this.rt = new THREE.WebGLRenderTarget(4, 4, { samples: live ? 0 : 4 }); if (live) this.rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType); this.rt.texture.colorSpace = THREE.SRGBColorSpace; this.rt.texture.internalFormat = 'RGBA8'; this.rt.isXRRenderTarget = true; }
         if (this.rt.width !== this.iw || this.rt.height !== this.ih) this.rt.setSize(this.iw, this.ih);
         r.setRenderTarget(this.rt); r.render(this.scene, this.camera); tex = this.rt.texture;
       }
-      this.scaler.draw(r, tex, tex.image.width, tex.image.height, r.domElement.width, r.domElement.height, this.q !== 'ultra');   // the full two-pass version took 40 % of the frame on a laptop: only for 'ultra'
+      if (live) { const W = this.world || {}, night = this.night ? 1 : 0, hi = this.q === 'high' || this.q === 'ultra'; this.temporal.draw(r, tex, (this.composer ? this.hdr : this.rt).depthTexture, this.camera, tex.image.width, tex.image.height, r.domElement.width, r.domElement.height, { light: this.q !== 'low' || W.wet > 0, rays: hi ? 9 : 6, ao: 0.85, shadow: night || W.dull ? 0 : 0.5, wet: hi || this.q === 'medium' ? 0.6 * (W.wet || 0) : 0, movers: W.movers, sun: this.sunDir, car: W.car, body: W.body, box: W.box, speed: W.speed || 0, cut: W.cut, sharp: 0.7, clar: this.q === 'low' ? 0 : 0.55 }); this.temporal.unshift(this.camera); if (over.length) { const ac = r.autoClear; r.autoClear = false; r.setRenderTarget(null); for (const m of over) { const u = m.material.uniforms; u.uLive.value = 1; u.uDep.value = (this.composer ? this.hdr : this.rt).depthTexture; u.uRes.value.set(r.domElement.width, r.domElement.height); m.visible = true; r.render(m, this.camera); u.uLive.value = 0; } r.autoClear = ac; } }
+      else this.scaler.draw(r, tex, tex.image.width, tex.image.height, r.domElement.width, r.domElement.height, this.q !== 'ultra');   // the full two-pass version took 40 % of the frame on a laptop: only for 'ultra'
     }
     // safety net: if the post-processing chain outputs a black screen on this GPU, fall back to direct rendering
     if (!this.direct && this.checkN < 200 && (++this.checkN % 25 === 0)) {

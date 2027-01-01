@@ -156,6 +156,10 @@ export const ENV = {
 const WINTER = { w210: [1.0, 0.155], gt3: [0.55, 0.07], huracan: [0.85, 0.125], camry: [1.0, 0.155], tucson: [1.05, 0.181], lc300: [1.2, 0.235], maybach: [1.0, 0.13], x7: [1.1, 0.221], m5e39: [0.95, 0.130], w220: [0.95, 0.150] };
 for (const [k, [w, c]] of Object.entries(WINTER)) Object.assign(SPECS[k], { winter: w, clr: c, slide: k !== 'huracan' && k !== 'gt3' });
 
+// tyre width front / rear (m) and pattern (0 passenger winter, 1 off-road blocks, 2 sport ribs): what the car leaves in the snow and how deep it goes
+const TYRES = { w210: [0.245, 0.275, 0], gt3: [0.300, 0.310, 2], huracan: [0.245, 0.305, 2], camry: [0.235, 0.235, 0], tucson: [0.235, 0.235, 0], lc300: [0.265, 0.265, 1], maybach: [0.255, 0.285, 0], x7: [0.275, 0.315, 1], m5e39: [0.245, 0.275, 2], w220: [0.225, 0.225, 0] };
+for (const [k, [f, r, t]] of Object.entries(TYRES)) Object.assign(SPECS[k], { tyW: [f, r], tread: t });
+
 // tyre temperature -> grip: cold rubber = 1, best at 75-110 C (+9 %), greasy when overheated
 export const tyreGrip = t => t < 35 ? 1 : t < 75 ? 1 + 0.09 * (t - 35) / 40 : t < 110 ? 1.09 : Math.max(0.80, 1.09 - 0.0036 * (t - 110));
 // garage and crash state -> physical numbers. bumpF / bumpR: bumper fitted; limiter: 250 km/h cut; dmg: 0..1 per side
@@ -175,7 +179,7 @@ export class Car {
     Object.assign(this, { x, y, yaw, vx: 0, vy: 0, r: 0, w: [0, 0, 0, 0], wang: [0, 0, 0, 0], rpm: this.spec.idle, gear: 1, clutch: 0, shiftT: 0, shiftTo: 1,
       ax: 0, ay: 0, tcCut: 0, tcInt: 0, lockup: false, absActive: false, upTimer: 0, reverse: false, esp: true, espActive: false,
       steer: 0, kap: [0, 0, 0, 0], alpha: [0, 0, 0, 0], fz: [0, 0, 0, 0], surfaceMu: [1, 1, 1, 1], odo: 0,
-      tT: [22, 22, 22, 22], lineLock: false, misfire: 0, mfP: 0, aRel: [0, 0, 0, 0], depth: [0, 0, 0, 0], dig: [0, 0, 0, 0], stuck: 0, snowRes: 0, pit: [null, null, null, null], packed: 0, flat: this.flat || [0, 0, 0, 0], strut: this.strut || [0, 0, 0, 0], engK: this.engK ?? 1 });
+      tT: [22, 22, 22, 22], lineLock: false, misfire: 0, mfP: 0, aRel: [0, 0, 0, 0], depth: [0, 0, 0, 0], dig: [0, 0, 0, 0], sinkR: [0.33, 0.33, 0.33, 0.33], snowY: 0, stuck: 0, snowRes: 0, pit: [null, null, null, null], packed: 0, flat: this.flat || [0, 0, 0, 0], strut: this.strut || [0, 0, 0, 0], engK: this.engK ?? 1 });
   }
   get speed() { return Math.hypot(this.vx, this.vy); }
   ratio() { const S = this.spec; return (this.reverse ? -S.rev : S.gears[this.gear - 1]) * this.tune.final; }
@@ -224,7 +228,9 @@ export class Car {
         else this.dig[i] = Math.max(0, this.dig[i] - dt * (0.12 + v * 0.5));
         wmu *= 1 - 0.3 * this.dig[i] * (this.pit[i] ? Math.max(0, 1 - 0.14 * this.pit[i].n) : 1);
         const P0 = this.pit[i], h = d * (P0 ? Math.max(0.30, 1 - 0.11 * P0.n) : 1) * (1 + (E.snow ? 0.18 : 0.8) * this.dig[i]), over = Math.max(0, h - S.clr);                             // plough: tyres push snow, then the belly rides on it
-        snowR += fz[i] * (0.32 * h + 1.5 * over);
+        // a narrow or heavily loaded tyre cuts deeper (the packed bottom is thinner), a wide one has more snow to push; at speed the snow has to be thrown out of the way
+        if (E.snow) { const tw = S.tyW ? S.tyW[i >> 1] : 0.245, pr = Math.max(2e4, fz[i] / (tw * 0.22)), res = Math.max(0.20, Math.min(0.46, 0.33 * Math.sqrt(85e3 / pr))); this.sinkR[i] += (res - this.sinkR[i]) * Math.min(1, dt * 4); snowR += fz[i] * (0.32 * h * (1 - this.sinkR[i]) / 0.67 * (0.7 + 0.3 * tw / 0.245) + 1.5 * over) + 80 * (tw * h + 0.42 * over) * v * v; }
+        else snowR += fz[i] * (0.32 * h + 1.5 * over);
         // a spinning wheel melts and throws out a hole under itself: its walls hold the car like a small valley. Full throttle only deepens it;
         // rolling back and forth gathers speed for the climb and packs the walls down
         if (E.snow) {
@@ -247,7 +253,7 @@ export class Car {
     const roll = S.crr * offroad * M * G * (Math.abs(this.vx) > 0.05 ? Math.sign(this.vx) : 0);
     Fx -= drag + roll;
     this.snowRes = snowR / (M * G);
-    if (snowR > 0) { const sv = Math.max(v, 0.12), q = snowR * Math.min(1, v / 0.12) / sv; Fx -= q * this.vx; Fy -= q * this.vy; Mz -= snowR * 0.6 * Math.max(-1, Math.min(1, this.r * 4)); }
+    if (snowR > 0) { const sv = Math.max(v, 0.12), q = snowR * Math.min(1, v / 0.12) / sv; Fx -= q * this.vx; Fy -= q * this.vy * (E.snow ? 1.5 : 1); Mz -= snowR * 0.6 * Math.max(-1, Math.min(1, this.r * 4)); }
     if (v > 2.5) this.packed = Math.max(0, this.packed - dt * 2);   // out of the hole: fresh snow again
     this.stuck = snowR > 0 && throttle > 0.3 && v < 0.7 ? Math.min(3, this.stuck + dt) : Math.max(0, this.stuck - dt * 2);
     // drivetrain

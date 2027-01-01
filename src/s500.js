@@ -18,8 +18,8 @@ export class Airmatic {
   }
 }
 const F = '"Helvetica Neue", Arial, sans-serif', W0 = '#f4f6f4', RED = '#ff3b22', AMB = '#ffb400', T = Math.PI / 180;
-const D = { sp: [800, 372, 246], rp: [1262, 300, 128], tm: [300, 300, 74], fu: [452, 262, 82] };
-const aV = v => (188 - 196 * Math.max(0, Math.min(262, v)) / 260) * T, aR = r => (172 - 212 * Math.max(0, Math.min(6.6, r)) / 6.5) * T;
+const D = { sp: [800, 372, 246], rp: [1190, 340, 175], tm: [332, 312, 79], fu: [479, 265, 85] };
+const aV = v => (197 - 211 * Math.max(0, Math.min(262, v)) / 260) * T, aR = r => (126 - 20.7 * Math.max(0, Math.min(6.7, r))) * T;
 const pcN = '#c6f4e6', px = '700 30px "DejaVu Sans Mono", Menlo, monospace';
 export const CLUSTER = [1600, 480];
 export function clusterMessage(st) { if (st.air && st.air.tooLow) return ['AIRMATIC', 'STOP, CAR TOO LOW!', RED, 'car']; if (st.air && st.air.fault) return ['AIRMATIC', 'VISIT WORKSHOP!', null, 'car']; if (st.engine) return ['ENGINE', 'VISIT WORKSHOP!', AMB]; if (st.batt) return ['BATTERY / ALTERNATOR', 'VISIT WORKSHOP!', RED]; if (st.door) return ['DOOR', 'OPEN!', RED]; if (st.boot) return ['BOOT', 'OPEN!', RED]; return null; }
@@ -38,14 +38,25 @@ export function drawW220(g, s) {
   const lab = ([x, y, r], a, k, t, f, c = C) => txt(t, x + Math.cos(a) * r * k, y - Math.sin(a) * r * k, f, c);
   // the needles are short pointers that run along the inside of the scale
   const hand = ([x, y, r], a, k0, w) => { const c = Math.cos(a), q = -Math.sin(a), X = k => x + c * r * k, Y = k => y + q * r * k; g.fillStyle = '#ff5a26'; g.beginPath(); g.moveTo(X(k0) - q * w, Y(k0) + c * w); g.lineTo(X(0.97), Y(0.97)); g.lineTo(X(k0) + q * w, Y(k0) - c * w); g.fill(); };
-  arc(D.sp, aV(0), aV(260), 7, C); for (let v = 0; v <= 260; v += 10) { const m = v % 20 === 0; tick(D.sp, aV(v), 1, m ? 0.90 : 0.945, m ? 7 : 4, C); if (m) lab(D.sp, aV(v), 1.15, String(v), `600 ${v % 40 ? 31 : 38}px ${F}`); } txt('km/h', D.sp[0] - 285, D.sp[1] + 74, `500 24px ${F}`);
-  arc(D.rp, aR(0), aR(6), 6, C); arc(D.rp, aR(6), aR(6.5), 13, RED); for (let i = 0; i <= 12; i++) { tick(D.rp, aR(i / 2), 1, i % 2 ? 0.93 : 0.86, i % 2 ? 4 : 6, C); if (i % 2 === 0) lab(D.rp, aR(i / 2), 0.68, String(i / 2), `600 34px ${F}`); } txt('x1000/min', D.rp[0], D.rp[1] + 12, `500 19px ${F}`);
-  arc(D.tm, 200 * T, 70 * T, 6, C); [['40', 195], ['80', 135], ['120', 78]].forEach(([t, a], i) => { tick(D.tm, a * T, 1, 0.82, 6, i > 1 ? RED : C); lab(D.tm, a * T, i === 1 ? 0.56 : 0.60, t, `600 21px ${F}`, i > 1 ? RED : C); }); txt('°C', D.tm[0] + 26, D.tm[1] + 26, `500 20px ${F}`);
-  arc(D.fu, 200 * T, 60 * T, 6, C); [['R', 195], ['1/2', 130], ['1/1', 65]].forEach(([t, a], i) => { tick(D.fu, a * T, 1, 0.82, 6, i ? C : RED); lab(D.fu, a * T, 0.60, t, `600 21px ${F}`, i ? C : RED); });
-  const m = clusterMessage(s), [x, y] = D.sp, show = m && (s.t % 9 < 6.5 || s.hold || (m[3] && m[2])), low = show && m[3] && m[2], X0 = x - 194, Y0 = y - 180, WW = 388, HH = 194, pc = low ? '#ff3038' : '#c6f4e6'; g.save(); g.beginPath(); g.rect(X0, Y0, WW, HH); g.clip(); g.beginPath(); g.arc(x, y, 214, 0, Math.PI * 2); g.clip(); g.fillStyle = low ? '#35050a' : '#06090d'; g.fillRect(X0, Y0, WW, HH);
-  if (show) { const k = 3.5, c2 = m[2] === RED ? '#ff3038' : pc; if (m[3]) { dotText(g, m[0], x, Y0 + 26, k, pc); dots(g, CAR, x - 27 * k, Y0 + 60, k, pc); dotText(g, m[1], x, Y0 + HH - 24, k, pc); } else { dotText(g, m[0], x, Y0 + 50, m[0].length > 14 ? 3.0 : 4, c2); dotText(g, m[1], x, Y0 + 104, 4, c2); dotText(g, Math.round(s.kmh) + ' km/h', x, Y0 + 160, 3.5, pc); } }
-  else { dotText(g, `${s.trip.toFixed(1)} km`, x, Y0 + 32, 3.8, pc); dotText(g, `${Math.round(s.odo)} km`, x, Y0 + 92, 5, pc); dotText(g, s.lift ? 'LEVEL ▲' : s.sport ? 'SPORT ' + s.sport : 'COMF', x, Y0 + 156, 3.8, pc); } g.restore();
-  dotText(g, s.clock, 372, 398, 3.8, pcN); dotText(g, `${s.temp > 0 ? '+' : ''}${Math.round(s.temp)}°C`, 1180, 420, 3.8, pcN, 'left'); dotText(g, s.gear, 1372, 420, 6, pcN);
-  hand(D.sp, aV(s.kmh), 0.70, 7); hand(D.rp, aR(s.rpm / 1000), 0.52, 6); hand(D.tm, (195 - 117 * Math.max(0, Math.min(1, (s.engT - 40) / 80))) * T, 0.35, 4); hand(D.fu, (195 - 130 * s.fuel) * T, 0.35, 4);
+  // the proportions are measured on photographs of the real panel (radius of the speedometer = 1): display 1.04 x 0.50 in its lower part, scales of long dashes without ticks, needles from 0.44 to the scale
+  g.save(); g.translate(800, 58); g.scale(0.93, 0.93); g.translate(-800, -58);
+  const dash = ([x, y, r], A, a0, a1, st, w, c) => { const gap = 2.6 / r; for (let q = a0; q < a1 - 1e-6; q += st) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(x, y, r, -A(q) + gap, -A(Math.min(a1, q + st)) - gap); g.stroke(); } };
+  const out = ([x, y, r], a, t, h, c = C) => { g.font = `500 ${h}px ${F}`; const w = g.measureText(t).width; txt(t, x + Math.cos(a) * (r + 11 + Math.abs(Math.cos(a)) * w / 2 + Math.abs(Math.sin(a)) * h * 0.36), y - Math.sin(a) * (r + 11 + Math.abs(Math.cos(a)) * w / 2 + Math.abs(Math.sin(a)) * h * 0.36), g.font, c); };
+  const inn = ([x, y, r], a, k, t, h, c = C) => txt(t, x + Math.cos(a) * r * k, y - Math.sin(a) * r * k, `500 ${h}px ${F}`, c);
+  const point = ([x, y, r], a, k0, k1, w) => { const c = Math.cos(a), q = -Math.sin(a), X = k => x + c * r * k, Y = k => y + q * r * k; g.save(); g.shadowColor = '#ff7a10'; g.shadowBlur = 9; g.fillStyle = '#ff9a22'; g.beginPath(); g.moveTo(X(k0) - q * w, Y(k0) + c * w); g.lineTo(X(k1) - q * w * 0.45, Y(k1) + c * w * 0.45); g.lineTo(X(k1) + q * w * 0.45, Y(k1) - c * w * 0.45); g.lineTo(X(k0) + q * w, Y(k0) - c * w); g.fill(); g.restore(); };
+  // information display first: the needle passes over it
+  const m = clusterMessage(s), [x, y, rr] = D.sp, show = m && (s.t % 9 < 6.5 || s.hold || (m[3] && m[2])), low = show && m[3] && m[2], WW = rr * 1.04, HH = rr * 0.50, X0 = x - rr * 0.515, Y0 = y - rr * 0.17, mx = X0 + WW / 2, pc = low ? '#ff3a40' : '#cdf5e8'; g.fillStyle = low ? '#3a060b' : '#10171b'; g.fillRect(X0, Y0, WW, HH);
+  if (show) { const k = 2.45, c2 = m[2] === RED ? '#ff4a40' : pc, fit = t => Math.min(k, (WW - 14) / (t.length * 6 - 1)); if (m[3]) { dotText(g, m[0], mx, Y0 + 17, k, pc); dots(g, CAR, mx - 26.5 * k, Y0 + HH / 2 - 9.5 * k, k, pc); dotText(g, m[1], mx, Y0 + HH - 16, fit(m[1]), pc); } else { dotText(g, m[0], mx, Y0 + 28, fit(m[0]), c2); dotText(g, m[1], mx, Y0 + 62, fit(m[1]), c2); dotText(g, Math.round(s.kmh) + ' km/h', mx, Y0 + 98, k, pc); } }
+  else { dotText(g, s.trip.toFixed(1).padStart(6, '0'), mx, Y0 + 24, 3, pc); dotText(g, s.lift ? 'LEVEL ▲' : s.sport ? 'SPORT ' + s.sport : 'km', mx, Y0 + 60, 2.2, pc); dotText(g, String(Math.round(s.odo)), mx, Y0 + 97, 3, pc); }
+  // speedometer
+  dash(D.sp, aV, 0, 260, 10, 9, C); for (let v = 0; v <= 260; v += 20) out(D.sp, aV(v), String(v), 39); txt('km/h', x - 322, y + 42, `500 21px ${F}`);
+  // revolutions: 0 is at the upper left, 21 degrees for every thousand
+  dash(D.rp, aR, 0, 6, 0.5, 8, C); dash(D.rp, aR, 6, 6.6, 0.6, 8, '#ff5a1e'); for (let i = 1; i <= 6; i++) inn(D.rp, aR(i), 0.84, String(i), 31); txt('x1000', D.rp[0] - 58, D.rp[1] - 112, `500 19px ${F}`); txt('/min', D.rp[0] - 58, D.rp[1] - 93, `500 19px ${F}`);
+  // fuel and coolant
+  const aF = k => (196 - 146 * k) * T; dash(D.fu, aF, 0, 1, 0.25, 7, C); inn(D.fu, aF(0.03), 0.76, 'R', 21); inn(D.fu, aF(0.47), 0.64, '1/2', 22); inn(D.fu, aF(0.93), 0.66, '1/1', 22); { const [u, v] = D.fu, X = u - 26, Y = v + 2; g.fillStyle = C; g.fillRect(X, Y - 12, 15, 24); g.fillRect(X - 3, Y + 12, 21, 3); g.fillStyle = '#05070a'; g.fillRect(X + 3, Y - 8, 9, 7); g.strokeStyle = C; g.lineWidth = 2.5; g.beginPath(); g.moveTo(X + 15, Y); g.lineTo(X + 20, Y); g.lineTo(X + 20, Y + 8); g.lineTo(X + 24, Y + 8); g.lineTo(X + 24, Y - 7); g.lineTo(X + 19, Y - 12); g.stroke(); }
+  dash(D.tm, aF, 0, 0.84, 0.28, 7, C); dash(D.tm, aF, 0.84, 1, 0.16, 7, '#ff5a1e'); inn(D.tm, aF(0.02), 0.64, '40°C', 19); inn(D.tm, aF(0.36), 0.70, '80', 21); inn(D.tm, aF(0.74), 0.66, '120', 21);
+  // two small displays: temperature, gear with the programme and the clock
+  g.fillStyle = '#10171b'; g.fillRect(319, 415, 124, 40); g.fillRect(1160, 408, 178, 42); dotText(g, `${s.temp < 0 ? '-' : ''}${Math.abs(s.temp).toFixed(1)}°C`, 381, 435, 2.7, pcN); dotText(g, `${s.gear} ${s.sport ? 'S' : 'C'}`, 1194, 429, 2.9, pcN); dotText(g, s.clock, 1284, 429, 2.9, pcN);
+  point(D.sp, aV(s.kmh), 0.44, 0.99, 7); point(D.rp, aR(s.rpm / 1000), 0.42, 1.02, 5); point(D.tm, aF(Math.max(0, Math.min(1, (s.engT - 40) / 85))), 0.15, 0.98, 4); point(D.fu, aF(Math.max(0, Math.min(1, s.fuel))), 0.15, 0.98, 4); g.restore();
   arrow(g, 612, 66, 26, -1, s.indL); arrow(g, 988, 66, 26, 1, s.indR); if (s.espOff || s.espBlink) tri(g, D.sp[0], 200, 62, AMB); if (s.engine) txt('CHECK', 1476, 330, `800 27px ${F}`, AMB); if (s.batt) { g.strokeStyle = RED; g.lineWidth = 6; g.strokeRect(1446, 268, 62, 38); txt('−  +', 1477, 288, `800 24px ${F}`, RED); } if (s.hand) txt('(P)', 178, 330, `800 40px ${F}`, RED); if (s.abs) txt('ABS', 178, 276, `800 30px ${F}`, AMB); if (s.high) txt('≡D', 178, 220, `800 38px ${F}`, '#4a8dff'); if (s.fog) txt('⋮D', 116, 330, `800 38px ${F}`, '#35e06a');
 }

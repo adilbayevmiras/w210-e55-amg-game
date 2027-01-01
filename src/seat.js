@@ -25,5 +25,5 @@ export class SeatCam {
   }
   open(v) { this.$('seatui').hidden = !v; if (v) this.show(); else document.activeElement?.blur(); }
   show() { const p = this.$('seatui'); if (p.hidden) return; const s = this.s, L = this.lim(); p.querySelector('[data-p="2"]').hidden = !this.ctx.rear(); for (const k in L) { const i = p.querySelector(`[data-k=${k}]`); i.min = L[k][0]; i.max = L[k][1]; i.step = k === 'fov' ? 1 : 0.005; i.value = s[k]; p.querySelector(`[data-v=${k}]`).textContent = k === 'fov' ? Math.round(s.fov) + '°' : (s[k] > 0.002 ? '+' : '') + Math.round(s[k] * 100) + ' см'; } }
-  tick() { const on = this.ctx.on(), k = on && this.ctx.id(); if (k === this.last) return; this.last = k; this.$('seatbtn').hidden = !on; if (!on) this.open(false); else this.show(); }
+  tick() { const on = this.ctx.on(), k = on && this.ctx.id(); if (k === this.last) return; this.last = k; this.$('seatbtn').hidden = !on; document.body.classList.toggle('cabin', !!on); this.ctx.hud?.(); if (!on) this.open(false); else this.show(); }
 }
