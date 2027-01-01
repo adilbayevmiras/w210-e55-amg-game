@@ -33,7 +33,7 @@ export class Dirt {
     else if (D && v.ws && v.ws.ok) { const c = D.cab, s = v.ws, x = s.at(0, 0).x, xt = s.at(0, s.LEN).x; U.uCabA.value.set(c.zlo, c.z0, c.z1, c.belt); U.uCabB.value.set(c.y0, c.y1, x + 0.12, (x - xt) / (s.Y1 - s.Y0)); U.uCabC.value.set(s.Y0, ...c.rear); }
   }
   patch() {
-    const native = /^(lc300|x7)$/.test(this.vis.kind);
+    const native = /^(lc300|x7)$/.test(this.vis.kind), open = this.vis.kind === 'huracan';
     this.vis.root.traverse(o => { if (!o.isMesh || /interior|steering|chassis0(0[1-9]1|17|20|21|23)/i.test(o.name)) return; for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
       if (!m || !m.isMeshStandardMaterial || done.has(m) || lit.has(m) || o.userData.own || (m.emissiveMap && m.map === m.emissiveMap) || /interior|steering/i.test(m.name || '')) continue; done.add(m);
       const noCab = this.vis.kind === 'w220' && m === this.vis.paint, paint = m === this.vis.paint || (m.metalness < 0.5 && !m.transparent && !/tire|tyre/i.test(m.name || '')), prev = m.onBeforeCompile, key = m.customProgramCacheKey(); m.onBeforeCompile = function (sh, r) { prev && prev.call(this, sh, r); Object.assign(sh.uniforms, U);
@@ -48,6 +48,7 @@ export class Dirt {
           vec4 wsh = uWashOn > 0.5 ? texture(uWash, (vCar - uWashMin) / uWashSize) : vec4(0.0, 1.0, 0.0, 0.0);
           #ifndef NO_DIRT
           if (cabin > 0.5 && abs(vCar.z) < zl - 0.07) { wsh = vec4(0.0); }   // the outer skin of the doors is not the cabin
+          ${open ? 'if (abs(vCar.z) < 0.80 && vCar.x > -0.80 && vCar.x < 1.10 && vCar.y > 0.22) wsh.g = 0.0;' : ''}   // the open cabin of the Huracan: seats and dashboard do not get road mud
           if (uDirt * wsh.g > 0.004) {
             float dk = uDirt * wsh.g, y = vCar.y, low = 1.0 - smoothstep(0.25, 0.37 + 0.95 * uDirt, y);
             float arch = (1.0 - smoothstep(0.35, 0.95, length((vCar.xy - vec2(uArch.x, 0.42)) * vec2(0.8, 1.0)))) + (1.0 - smoothstep(0.35, 0.95, length((vCar.xy - vec2(uArch.y, 0.45)) * vec2(0.8, 1.0))));
@@ -76,7 +77,7 @@ export class Dirt {
           #ifdef USE_CLEARCOAT
             material.clearcoat *= 1.0 - clamp(vDirtK * 1.5, 0.0, 1.0); material.clearcoat = max(material.clearcoat, wax);
           #endif`).replace('void main() {', 'float vDirtK = 0.0;\nvoid main() {'); if (paint) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', PAINTENV); };
-      m.customProgramCacheKey = () => key + '|dirt8' + native + paint + noCab; m.needsUpdate = true;
+      m.customProgramCacheKey = () => key + '|dirt8' + native + paint + noCab + open; m.needsUpdate = true;
     } });
     // seats, dashboard, door cards: they take no dirt, only the cabin light
     if (this.vis.kind === 'w210' || this.vis.det) this.vis.root.traverse(o => { if (!o.isMesh || Array.isArray(o.material)) return; const m = o.material; if (!m.isMeshStandardMaterial || done.has(m) || lit.has(m)) return; lit.add(m); const own = !!o.userData.own, prev = m.onBeforeCompile, key = m.customProgramCacheKey();

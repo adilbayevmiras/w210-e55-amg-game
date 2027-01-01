@@ -293,8 +293,24 @@ export class CarVisual {
       if (mat) o.material = mat;
       if (o.material.transparent) { o.castShadow = false; o.renderOrder = 3; }
     });
+    if (glowCards) this.amberCards(m);
     // light-shaft origins: the front of each headlamp, measured in Blender
     this.lampCenters = { low: this.meta.lamps.map(([x, y, z]) => ({ x, y, z, side: z < 0 ? 'L' : 'R' })), high: [] };
+  }
+  // Huracan turn signals. The file lights only a dark corner of its lamp texture for them, so nothing was seen: here the whole Y strip of the tail lamp turns amber,
+  // and in front the two light strips of each headlamp change from white to amber, as on the real car
+  amberCards(m) {
+    const L = this.L, v = new THREE.Vector3(), jobs = []; m.updateMatrixWorld(true);
+    m.traverse(o => { if (o.isMesh && (L.tail.includes(o.material) || L.low.includes(o.material))) jobs.push(o); });
+    const strip = s => { const b = L.low[0], q = new THREE.MeshBasicMaterial({ map: b.map, color: 0, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide }); let w = 0, a = 0; const W = new THREE.Color(0xe4eeff), A = new THREE.Color(0xff7a0a), set = () => a > 0 ? q.color.copy(A).multiplyScalar(a * 0.8) : q.color.copy(W).multiplyScalar(w * 0.55);
+      Object.defineProperty(q, 'emissiveIntensity', { get: () => w, set: x => { w = x; set(); } }); L.low.push(q); (s === 'L' ? L.indL : L.indR).push({ name: 'strip', get emissiveIntensity() { return a; }, set emissiveIntensity(x) { a = x; set(); } }); return q; };
+    const mats = {};
+    for (const o of jobs) { const front = L.low.includes(o.material), g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, p = g.attributes.position, u = g.attributes.uv, out = { L: [[], []], R: [[], []], B: [[], []] };
+      for (let t = 0; t < p.count; t += 3) { let z = 0, a = 0, b = 0; for (let k = 0; k < 3; k++) { v.fromBufferAttribute(p, t + k).applyMatrix4(o.matrixWorld); z += v.z / 3; a += u.getX(t + k) / 3; b += u.getY(t + k) / 3; }
+        const hit = front ? a > 0.66 && a < 0.76 && b > 0.42 && b < 0.66 : Math.abs(z) > 0.3, q = out[hit ? z < 0 ? 'L' : 'R' : 'B']; if (!front && !hit) continue; for (let k = 0; k < 3; k++) { q[0].push(p.getX(t + k), p.getY(t + k), p.getZ(t + k)); q[1].push(u.getX(t + k), u.getY(t + k)); } }
+      const geo = q => { const ng = new THREE.BufferGeometry(); ng.setAttribute('position', new THREE.Float32BufferAttribute(q[0], 3)); ng.setAttribute('uv', new THREE.Float32BufferAttribute(q[1], 2)); ng.computeVertexNormals(); return ng; };
+      for (const s of ['L', 'R']) { if (!out[s][0].length) continue; const q = new THREE.Mesh(geo(out[s]), front ? mats[s] = mats[s] || strip(s) : (s === 'L' ? L.indL : L.indR)[0]); q.name = `LMP_ind_${s}_card`; q.position.copy(o.position); q.quaternion.copy(o.quaternion); q.scale.copy(o.scale); q.renderOrder = 4; o.parent.add(q); }
+      if (front && (out.L[0].length || out.R[0].length)) o.geometry = geo(out.B); }
   }
   // tyres are the outermost wheel meshes: some models leave them metallic (missing metal/rough map) so they shine like chrome — make them rubber
   fixTyres() {
@@ -306,10 +322,10 @@ export class CarVisual {
         if (!o.isMesh) return; const p = o.geometry.attributes.position; let rmax = 0;
         for (let i = 0; i < p.count; i += 5) { v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).applyMatrix4(inv); rmax = Math.max(rmax, Math.hypot(v.x, v.y)); }
         if (rmax < R * 0.93) {   // rim: polished alloy
-          const m0 = o.material; if (o.material.metalness < 0.7 && !rubber.has(m0)) { const m = m0.clone(); m.metalness = 0.85; m.roughness = Math.min(m.roughness, 0.3); m.envMapIntensity = 1.3; rubber.set(m0, m); this.metalMats.push(m); }
+          const m0 = o.material; if (o.material.metalness < 0.7 && !rubber.has(m0)) { const m = m0.clone(); m.envMap = null; m.metalness = 0.85; m.roughness = Math.min(m.roughness, 0.3); m.envMapIntensity = 1.3; rubber.set(m0, m); this.metalMats.push(m); }
           if (rubber.has(m0)) o.material = rubber.get(m0); return;
         }
-        const m0 = o.material; if (!rubber.has(m0)) { const m = m0.clone(); m.metalness = 0; m.metalnessMap = null; m.roughness = 0.9; m.envMapIntensity = 0.4; if (m.color.getHSL({}).l > 0.3 && !m.map) m.color.setHex(0x1b1b1c); rubber.set(m0, m); }
+        const m0 = o.material; if (!rubber.has(m0)) { const m = m0.clone(); m.envMap = null; m.metalness = 0; m.metalnessMap = null; m.roughness = 0.9; m.envMapIntensity = 0.4; if (m.color.getHSL({}).l > 0.03 && !m.map) m.color.setHex(0x1b1b1c); rubber.set(m0, m); }
         o.material = rubber.get(m0);
       });
     }
@@ -338,7 +354,7 @@ export class CarVisual {
     const inv = new THREE.Matrix4().copy(this.root.matrixWorld).invert();
     const isW = this.kind === 'w210', gen = !!this.meta, cand = [];
     this.root.traverse(o => { if (!o.isMesh || !o.visible) return; const mn = o.material.name || '';
-      if (gen ? /mirror/i.test(mn) || /mirror/i.test(o.name) && !/^LMP_/.test(o.name) && !o.material.transparent
+      if (gen ? /mirror/i.test(mn) || this.kind === 'maybach' && mn === 'Material_2125663085' || /mirror/i.test(o.name) && !/^LMP_/.test(o.name) && !o.material.transparent
         : isW ? (mn === 'Meshesdoorrfok0061Mtl' || /^Mesheschassis0011/.test(o.name)) : /Interior_Details|_Livery|Cockpit_Console/.test(mn)) cand.push(o); });
     if (gen && !cand.length) this.root.traverse(o => { if (o.isMesh && o.visible && !o.material.transparent && !(this.kind === 'huracan' && /plastic/.test(o.name)) && !/^(LMP_|Wheel_)/.test(o.name) && !(o.parent && /^Wheel_/.test(o.parent.name)) && o.geometry.attributes.position.count < 80000) cand.push(o); });   // no named mirror glass: rear-facing faces at the mirror spots   // no named mirror glass: look for rear-facing faces at the mirror spots of the body
     // zones (car frame, metres): side mirror heads and the interior mirror, per car
@@ -351,14 +367,15 @@ export class CarVisual {
       Z.side = l => l.x > -0.4 && l.x < 1.4 && Math.abs(l.z) > box[2] / 2 - 0.35 && l.y > yEye - 0.45 && l.y < yEye + 0.25;
       Z.inner = l => Math.abs(l.z) < 0.3 && l.y > yEye - 0.05 && l.y < Math.min(box[3] - 0.03, yEye + 0.2) && (!st || l.x > st.c[0] - 0.1);
       if (this.kind === 'huracan') { Z.side = l => Math.abs(l.z) > 0.88 && l.y > 0.76 && l.x > 0.4 && l.x < 0.75; Z.inner = l => Math.abs(l.z) < 0.13 && l.y > 0.95 && l.y < 1.045 && l.x > 0.3; }
+      if (this.kind === 'maybach') Z.side = l => Math.abs(l.z) > 0.87 && l.x > 0.46 && l.x < 0.58 && l.y > 0.95 && l.y < 1.2;
     }
     const zoneBox = isW || gen ? null : new THREE.Box3(new THREE.Vector3(-0.1, 0.7, -1.05), new THREE.Vector3(0.2, 1.15, 1.05));
     const tmp = new THREE.Vector3();
     for (const o of cand) {
       if (zoneBox) { o.geometry.computeBoundingBox(); const bb = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld).applyMatrix4(inv); if (!bb.intersectsBox(zoneBox)) continue; }
-      const base = o.material; let got = false;
+      const base = o.material, own = /^mirror_in(ner)?$/.test(o.name); let got = false;   // own: our added interior mirror glass, wherever it hangs
       const parts = this.splitBy(o, (c, fn) => { const l = tmp.copy(c).applyMatrix4(inv), ln = fn.clone().transformDirection(inv);
-        const glass = (isW || gen ? ln.x < -0.7 : Math.abs(ln.x) > 0.7) && (Z.side(l) || Z.inner(l)); if (glass) got = true; return glass ? 'G' : 'B'; }, k => k === 'G' ? chrome : base);
+        const glass = (isW || gen ? ln.x < -0.7 : Math.abs(ln.x) > 0.7) && (own || Z.side(l) || Z.inner(l)); if (glass) got = true; return glass ? 'G' : 'B'; }, k => k === 'G' ? chrome : base);
       if (!got) { for (const p of Object.values(parts)) p.removeFromParent(); o.visible = true; continue; }
       if (parts.B) { parts.B.castShadow = true; parts.B.receiveShadow = true; }
       const gl = parts.G; gl.updateMatrixWorld(true); this.mirrors.push(o.name);
@@ -758,7 +775,7 @@ export class CarVisual {
     // lamps: intensities tuned so nothing blooms into a white blob (bloom threshold is ~3 by day, ~1.1 at night)
     const em = (arr, v) => arr.forEach(m => m.emissiveIntensity = v);
     const k = night ? 1 : 1.35;
-    const hk = this.kind === 'gt3' ? 0.4 : this.meta ? 0.9 : 1;   // GT3 reflector texture is bright: keep the lamps from blooming into blobs
+    const hk = this.kind === 'gt3' ? 0.4 : this.kind === 'camry' ? 0.42 : this.meta ? 0.9 : 1;   // GT3 reflector texture is bright, the whole Camry lens glows: keep the lamps from blooming into blobs
     em(this.L.low, lights ? 2.4 * k * hk : (this.meta && !this.drlMats.length ? 0.9 * k : 0));   // cars without a separate DRL run the headlamp LEDs dimmed by day
     if (this.drlMats) em(this.drlMats, (lights ? 1.2 : 1.0) * k * (this.det?.drl || 1));
     if (this.plateMats) em(this.plateMats, lights ? 0.8 : 0);

@@ -76,7 +76,7 @@ export class Snow {
           vec2 sl = clamp(vec2(hx - h0, hz - h0) / e, -2.6, 2.6) * (1.0 - 0.55 * smoothstep(15.0, 50.0, dist)); vec3 nw = normalize(vec3(-sl.x, 1.0, -sl.y)); normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz);
           // snow lets light in: hollows turn blue instead of black, torn lumps are bright on top, the packed bottom is greyer and a little shiny
           vec4 wide = sfMark(vP, vec2(0.34, 0.0), vec2(0.0, 0.34)); float hole = clamp((mk.r - wide.r) * 1.25, 0.0, 1.0) * smoothstep(0.02, 0.14, D), packd = smoothstep(0.25, 0.7, mk.r);
-          vec3 c = mix(vec3(0.885, 0.872, 0.862), vec3(0.985, 0.960, 0.935), 0.30 + 0.40 * wxN(vP * 1.3) + 0.30 * wxN(vP * 11.0)); c *= mix(vec3(1.0), vec3(0.58, 0.69, 0.83), hole * 0.75); c = mix(c, c * vec3(0.84, 0.885, 0.935), packd); c *= 1.0 + 0.05 * clamp(mk.g * 3.0, 0.0, 1.0);
+          vec3 c = mix(vec3(0.885, 0.872, 0.862), vec3(0.985, 0.960, 0.935), 0.30 + 0.40 * wxN(vP * 1.3) + 0.30 * wxN(vP * 11.0)); c *= mix(vec3(1.0), vec3(0.70, 0.78, 0.87), hole * 0.75 * smoothstep(0.03, 0.16, D)); c = mix(c, c * vec3(0.84, 0.885, 0.935), packd); c *= 1.0 + 0.05 * clamp(mk.g * 3.0, 0.0, 1.0);
           float torn = smoothstep(0.25, 0.75, mk.b); c = mix(c, mix(vec3(0.16, 0.135, 0.105), vec3(0.33, 0.30, 0.27), wxN(vP * 17.0)), torn * 0.86);
           float dirt = packd * 0.10 * wxN(vP * 2.3); c *= 1.0 - dirt;
           diffuseColor.rgb = c * vec3(1.07, 1.0, 0.92); roughnessFactor = mix(0.95, 0.60, max(packd * 0.45, mk.a)); metalnessFactor = 0.0;

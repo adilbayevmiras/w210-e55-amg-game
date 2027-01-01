@@ -35,6 +35,9 @@ export function weatherize(m) {
         #ifdef WX_WATER
           up *= 0.0;
         #endif
+        #ifdef WX_CAR
+          up *= smoothstep(0.74, 0.90, vWx.y);   // snow lies on roofs and bonnets, not on the spokes of turning wheels
+        #endif
         float grass = smoothstep(1.02, 1.18, diffuseColor.g / max(0.001, 0.5 * (diffuseColor.r + diffuseColor.b))) * (1.0 - road);
         if (grass > 0.01 && up > 0.01) {   // lawns: patches of different age and dryness, then the season
           float d = length(vViewPosition), g1 = wxN(vWx.xz * 0.045), g2 = wxN(vWx.xz * 0.55), g3 = mix(0.5, wxN(vWx.xz * 8.0), 1.0 - smoothstep(20.0, 70.0, d)), k = grass * up; vec3 c = vec3(0.120, 0.165, 0.050);
@@ -65,7 +68,7 @@ export function weatherize(m) {
           vec2 sgx = dFdx(vWx.xz), sgy = dFdy(vWx.xz); vec4 mk = vec4(0.0); float sDist = length(vViewPosition); bool sIn = uFr.z > 0.0 && vWx.y < 0.5 && up > 0.5 && max(abs(vWx.x - uFr.x), abs(vWx.z - uFr.y)) < uFr.z; if (sIn) mk = sfMark(vWx.xz, sgx, sgy);
           float big = wxN(vWx.xz * 0.22), mid = wxN(vWx.xz * 1.3), fine = wxN(vWx.xz * 9.0);
           float cover = mix(1.0, smoothstep(0.22, 0.58, big * 0.45 + mid * 0.35 + wxN(vWx.xz * vec2(3.1, 3.7)) * 0.2) * 0.62 + 0.28, road) * up * uSnow;
-          vec3 sc = mix(vec3(0.86, 0.848, 0.838), vec3(0.975, 0.953, 0.93), 0.35 + 0.4 * mid + 0.25 * fine); sc *= mix(1.0, 0.80, road); cover = max(cover, smoothstep(0.02, 0.10, mk.g) * up * uSnow * 0.95); cover *= 1.0 - 0.93 * smoothstep(0.15, 0.6, mk.b); { float pr = smoothstep(0.15, 0.62, mk.r) * (1.0 - smoothstep(0.02, 0.2, mk.g)); sc = mix(sc, vec3(0.60, 0.665, 0.735) * (0.90 + 0.16 * fine), pr * 0.72); cover = mix(cover, min(cover, 0.62 + 0.20 * mid), pr * road); }
+          vec3 sc = mix(vec3(0.86, 0.848, 0.838), vec3(0.975, 0.953, 0.93), 0.35 + 0.4 * mid + 0.25 * fine); sc *= mix(1.0, 0.80, road); cover = max(cover, smoothstep(0.02, 0.10, mk.g) * up * uSnow * 0.95); cover *= 1.0 - 0.93 * smoothstep(0.15, 0.6, mk.b); { float pr = smoothstep(0.15, 0.62, mk.r) * (1.0 - smoothstep(0.02, 0.2, mk.g)); sc = mix(sc, vec3(0.72, 0.755, 0.80) * (0.90 + 0.16 * fine), pr * 0.72); cover = mix(cover, min(cover, 0.62 + 0.20 * mid), pr * road); }
           diffuseColor.rgb = mix(diffuseColor.rgb, sc * vec3(1.06, 1.0, 0.93), cover); roughnessFactor = mix(roughnessFactor, mix(0.93, 0.62, road), cover); metalnessFactor *= 1.0 - cover;
           float h = (mid * 0.16 + fine * 0.012 + big * 0.35) * cover * (1.0 - 0.75 * road);
           vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition); vec3 r1 = cross(dy, normal), r2 = cross(normal, dx); float det = dot(dx, r1);
@@ -89,7 +92,7 @@ export function weatherize(m) {
       }
       #include <lights_physical_fragment>`);
   };
-  m.customProgramCacheKey = () => key + '|wx' + (m.defines && m.defines.WX_BANK !== undefined ? 'b' : m.defines && m.defines.WX_ROAD !== undefined ? 'r' : m.defines && m.defines.WX_TREE !== undefined ? 't' : ''); m.needsUpdate = true;
+  m.customProgramCacheKey = () => key + '|wx' + (m.defines && m.defines.WX_CAR !== undefined ? 'c' : m.defines && m.defines.WX_BANK !== undefined ? 'b' : m.defines && m.defines.WX_ROAD !== undefined ? 'r' : m.defines && m.defines.WX_TREE !== undefined ? 't' : ''); m.needsUpdate = true;
 }
 
 const noise1 = (x, y) => { const s = Math.sin(x * 0.61 + y * 0.37) + Math.sin(x * 0.23 - y * 0.71 + 1.7) + 0.6 * Math.sin(x * 1.7 + y * 1.3); return 0.5 + s / 5.2; };

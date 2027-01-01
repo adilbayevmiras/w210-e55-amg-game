@@ -286,6 +286,7 @@ const mp = { seq: 0, session: null, remotes: new Map(), lastSend: 0, fins: new M
 function makeEnt(paintHex, isBot, beam) {
   const spec = carSpec();
   const car = new Car(spec);
+  freeModels(GAME.carId);
   const vis = new CarVisual(scene, models[GAME.carId], { paint: paintHex, beam, smoke, spec });
   vis.smokeKey = GAME.ents.length; addBlob(vis);
   const e = { car, vis, isBot, ctl: { thr: 0, brk: 0, steer: 0, hand: 0 }, idx: 0, total: 0, prevS: null, lapT: 0, laps: [], best: null, finished: false, finishT: 0, steerCmd: 0, thr: 0, brk: 0, revHold: 0,
@@ -376,6 +377,15 @@ function loadModel(id) {
   if (modelJobs[id]) return modelJobs[id];
   return modelJobs[id] = Promise.all([loadGlb(id, CARS[id]), hasCabin(id) ? loadGlb(id, { file: `cabin-${id}.js`, glb: `cabin_${id}.glb`, glob: '__CABIN_' + id.toUpperCase() }).catch(e => { console.warn('cabin', e); return null; }) : null]).then(([m, c]) => { m.userData.cabin = c; return models[id] = m; }, e => { delete modelJobs[id]; throw e; });
 }
+// every car once driven used to stay in the video memory with all its pictures: after a few changes a phone ran out of it and closed the page.
+// The one left behind is unloaded from the video card, and only a few parsed models are kept (one more on a computer)
+let usedCars = [];
+function freeModels(id) {
+  if (usedCars[0] === id) return; const old = usedCars[0]; usedCars = [id, ...usedCars.filter(x => x !== id)];
+  const drop = m => { const seen = new Set(); m?.traverse(o => { if (!o.isMesh) return; o.geometry.dispose(); for (const q of [].concat(o.material)) for (const k in q) { const t = q[k]; if (t && t.isTexture && !t.isRenderTargetTexture && !seen.has(t)) { seen.add(t); t.dispose(); } } }); };
+  if (old && models[old]) { drop(models[old]); drop(models[old].userData.cabin); if (bays[old]) bays[old].then(drop, () => {}); }
+  for (const x of usedCars.slice(SMALL ? 2 : 4)) { delete models[x]; delete modelJobs[x]; delete bays[x]; } usedCars = usedCars.slice(0, SMALL ? 2 : 4);
+}
 // a phone does not show the difference between a 2048 and a 1024 picture on a car, but pays four times the memory for it
 const SMALL = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820 || gfx.q === 'low';
 function shrink(scene) {
@@ -417,11 +427,11 @@ function selectCar(id) {
   GAME.carId = id; GAME.rim = loadRim(GAME.carId); store.set('car', id); GAME.tune = loadTune(id); GAME.tunePreset = store.get(presetKey(id), 'stock');
   if (models[id]) { if (GAME.track) setupSession(); buildMenu(); return; }
   loaded = false; $('start').disabled = true; $('start').textContent = 'Загрузка ' + CARS[id].name + '…'; $('loading').hidden = false; buildMenu();
-  loadModel(id).then(() => { if (GAME.carId !== id) return; loaded = true; setupSession(); $('loading').hidden = true; $('start').disabled = false; $('start').textContent = GAME.started ? 'Поехали' : 'Поехали'; buildMenu(); })
+  loadModel(id).then(() => { if (GAME.carId !== id) return; loaded = true; setupSession(); resumeRide(); $('loading').hidden = true; $('start').disabled = false; $('start').textContent = GAME.started ? 'Поехали' : 'Поехали'; buildMenu(); })
     .catch(err => { console.error(err && err.stack || err); showError('модель не загрузилась: ' + (err && err.message || err)); });
 }
 loadModel(GAME.carId).then(() => {
-  loaded = true; setupSession();
+  loaded = true; setupSession(); resumeRide();
   $('loading').hidden = true; $('start').disabled = false; $('start').textContent = 'Поехали';
 }, err => showError('модель не загрузилась: ' + (err && err.message || err)));
 
@@ -561,8 +571,21 @@ function setNight(n) {
   scene.environmentIntensity = n ? 0.08 : 0.7; weatherLight(); updateButtons();
 }
 // phones drop the graphics context of a page in the background: when it comes back, everything drawn once into a texture has to be drawn again
-renderer.domElement.addEventListener('webglcontextlost', e => e.preventDefault());
-renderer.domElement.addEventListener('webglcontextrestored', () => { gfx.pmrem = new THREE.PMREMGenerator(renderer); gfx.envRT = null; dayEnv = gfx.bakeEnv(); cubeN = 0; cubeDone = false; gfx.setQuality(gfx.q); renderer.shadowMap.needsUpdate = true; if (GAME.track) { setNight(GAME.night); weather.set(GAME.weather); } });
+// the browser took the video memory away (a weak phone, another heavy tab). Half of the city lives only there, so the picture is rebuilt by a quick restart:
+// the same car on the same spot, one step lighter when it happens again
+renderer.domElement.addEventListener('webglcontextlost', e => {
+  e.preventDefault(); if (GAME.lost) return; GAME.lost = true; const c = GAME.player?.car, was = resumeData(), again = was && Date.now() - was.t < 180000;
+  if (again && (was.n || 1) >= 3) { const m = $('err'); m.hidden = false; m.textContent = 'Видеопамяти не хватает. Закройте другие вкладки и обновите страницу.'; return; }
+  if (again) { const o = ['ultra', 'high', 'medium', 'low'], k = o.indexOf(gfx.q); store.set('quality', o[Math.min(3, k + 1)]); store.set('up', 'quality'); }
+  try { sessionStorage.setItem('qala_resume', JSON.stringify({ t: Date.now(), n: again ? (was.n || 1) + 1 : 1, on: GAME.started, map: GAME.mapId, mode: GAME.mode, wx: GAME.weather, sn: GAME.season, night: GAME.night, lights: GAME.lights, paint: GAME.paint, cam: GAME.cam, p: c && [c.x, c.y, c.yaw] })); } catch (_) {}
+  toast('Видеопамять кончилась, перезапускаю картинку'); setTimeout(() => location.reload(), 900);
+});
+function resumeData() { try { return JSON.parse(sessionStorage.getItem('qala_resume')); } catch (_) { return null; } }
+function resumeRide() {
+  const r = resumeData(); if (!r || r.used || !r.on || Date.now() - r.t > 90000 || !MODES[r.map]?.some(m => m[0] === r.mode)) return; r.used = true; try { sessionStorage.setItem('qala_resume', JSON.stringify(r)); } catch (_) {}
+  if (SEASONS[r.sn]) GAME.season = r.sn; if (WEATHER[r.wx]) GAME.weather = r.wx; GAME.night = !!r.night; GAME.lights = !!r.lights; GAME.paint = r.paint | 0; GAME.mapId = r.map; GAME.mode = r.mode; setupSession(r.map, r.mode, GAME.paint); GAME.started = true; GAME.paused = false; $('intro').hidden = true; if (CAMS[r.cam]) GAME.cam = r.cam;
+  if (r.p?.every(Number.isFinite) && r.mode === 'free') { GAME.player.car.reset(...r.p); camPos.set(r.p[0] - Math.cos(r.p[2]) * 6.2, 2, -(r.p[1] - Math.sin(r.p[2]) * 6.2)); } addEventListener('pointerdown', () => audio.start(), { once: true }); addEventListener('keydown', () => audio.start(), { once: true }); updateButtons(); toast('Продолжаем с того же места');
+}
 // W210 garage: bumpers on / off, speed limiter, crash damage -> the car's own copy of its numbers
 function applyGarage() {
   const P = GAME.player; if (!P || !P.vis.dmg) return; const v = P.vis, M = GAME.mods;
@@ -928,6 +951,7 @@ function skipFrame(now) {
   const n = Math.max(1, Math.floor((PACE.hz + 4) / PACE.cap)); PACE.k = (PACE.k + 1) % n; return PACE.k !== 0;
 }
 function frame(now) {
+  if (GAME.lost) return;
   if (!GAME.manual) { requestAnimationFrame(frame); if (skipFrame(now)) return; } PACE.drawn++;
   const raw = (now - last) / 1000; last = now; let dt = Math.min(0.1, raw) * (GAME.slow || 1); if (adminTick) adminTick(Math.min(0.1, raw) * (GAME.slow || 1));
   fpsAcc += raw; fpsN++; if (fpsAcc > 0.5) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; }
@@ -959,7 +983,7 @@ function frame(now) {
   if (weather.id === 'snow' && weather.snow.near && dt > 0) { for (const e of GAME.ents) weather.drive(e, e.car, dt, e === P ? k => { audio.kerb(0.35 + 0.5 * k); GAME.shake = Math.max(GAME.shake || 0, 0.7 * k); } : null); for (const r of mp.remotes.values()) if (r.vis && r.ghost && r.vis.root.visible) weather.drive(r, r.ghost, dt); } else if (weather.id !== 'snow') for (const e of GAME.ents) e.car.snowY = (e.car.snowY || 0) * 0.9;
   // snow sticks to the tyres and is thrown off on a clean road
   { const k = weather.id === 'snow' ? 0.55 * (P.caked || 0) : 0; if (Math.abs(k - (P.cakeK || 0)) > 0.02) { P.cakeK = k; for (const mt of Object.values(P.vis.tyreMats || {})) for (const m of [].concat(mt)) if (m?.color) { m.userData.c0 = m.userData.c0 || m.color.clone(); m.color.copy(m.userData.c0).lerp(cakeC, k); } } }
-  smoke.update(dt); weather.update(dt, camera.position, tmpV.set(car.vx * Math.cos(car.yaw) - car.vy * Math.sin(car.yaw), 0, -(car.vx * Math.sin(car.yaw) + car.vy * Math.cos(car.yaw))), { interior: !!CAMS[GAME.cam].rigid, night: GAME.night, low: gfx.q === 'low', px: gfx.ih || renderer.domElement.height, car, q: gfx.q });
+  smoke.update(dt, GAME.ents.map(e => { const B = e.vis.meta?.box; return [e.car.x, -e.car.y, Math.cos(e.car.yaw), Math.sin(e.car.yaw), B ? (B[1] - B[0]) / 2 : 2.4, B ? B[2] / 2 : 0.9]; })); weather.update(dt, camera.position, tmpV.set(car.vx * Math.cos(car.yaw) - car.vy * Math.sin(car.yaw), 0, -(car.vx * Math.sin(car.yaw) + car.vy * Math.cos(car.yaw))), { interior: !!CAMS[GAME.cam].rigid, night: GAME.night, low: gfx.q === 'low', px: gfx.ih || renderer.domElement.height, car, q: gfx.q });
   tr.update(P.n ? P.n.s : 0, car); GAME.traffic?.update(dt, car, GAME.ents.map(e => e.car), (performance.now() - tr.t0) / 1000, GAME.night, { horn: () => audio.far(8), cam: camera });
   ground.position.set(car.x, -0.03, -car.y); ground.material.map.offset.set(car.x / 15, car.y / 15);
   gfx.sky.position.set(car.x, 0, -car.y); clouds.position.set(car.x, 0, -car.y); clouds.material.uniforms.uTime.value = now / 1000;
@@ -984,7 +1008,7 @@ function frame(now) {
   workLamp(P.vis, car);
   if (!GAME.night) updateReflections(car); else GAME.player.vis.setEnvMap(null);
   updateMirrors();
-  { const W = gfx.world = gfx.world || { box: new THREE.Vector3(2.9, 1.7, 1.15) }, k = GAME.cam * 10 + (GAME.hoodView ? 1 : 0) + (GAME.look ? 2 : 0); W.car = P.vis.root; W.body = P.vis.parts.Body; W.speed = car.speed; W.wet = weather.id === 'rain' ? 1 : weather.id === 'ice' ? 0.55 : 0; W.dull = weather.id === 'rain' || weather.id === 'snow'; W.over = [weather.rain, weather.flakes]; W.movers = [...(GAME.traffic?.cars || []), ...GAME.ents.slice(1).map(e => e.car), ...[...mp.remotes.values()].map(q => q.ghost).filter(Boolean)]; W.cut = k !== W.k; W.k = k; const B = P.vis.meta?.box; if (B) W.box.set(Math.max(Math.abs(B[0]), Math.abs(B[1])) + 0.12, (B[3] || 1.5) + 0.12, B[2] / 2 + 0.14); }
+  { const W = gfx.world = gfx.world || { box: new THREE.Vector3(2.9, 1.7, 1.15) }, k = GAME.cam * 10 + (GAME.hoodView ? 1 : 0) + (GAME.look ? 2 : 0); W.car = P.vis.root; W.body = P.vis.parts.Body; W.speed = car.speed; W.wet = weather.id === 'rain' ? 1 : weather.id === 'ice' ? 0.55 : 0; W.dull = weather.id === 'rain' || weather.id === 'snow'; W.over = [smoke.points, weather.rain, weather.flakes]; W.movers = [...(GAME.traffic?.cars || []), ...GAME.ents.slice(1).map(e => e.car), ...[...mp.remotes.values()].map(q => q.ghost).filter(Boolean)]; W.cut = k !== W.k; W.k = k; const B = P.vis.meta?.box; if (B) W.box.set(Math.max(Math.abs(B[0]), Math.abs(B[1])) + 0.12, (B[3] || 1.5) + 0.12, B[2] / 2 + 0.14); }
   renderer.info.reset(); renderer.shadowMap.needsUpdate = true; gfx.timed(() => gfx.render());
   // adaptive resolution: keep phones near 60 fps (or at least smooth) without the user touching settings
   // the player's own car always keeps its full model; only a phone that cannot hold 30 frames with everything else turned down gets the light copy
@@ -1261,7 +1285,7 @@ window.__game = {
   net: () => ({ active: net.active, code: net.code, isHost: net.isHost, id: net.id, roster: net.roster(), session: mp.session, fins: [...mp.fins.values()],
     remotes: [...mp.remotes.values()].map(r => ({ name: r.name, car: r.car, vis: !!r.vis, visible: !!(r.vis && r.vis.root.visible), x: r.ghost ? +r.ghost.x.toFixed(2) : null, y: r.ghost ? +r.ghost.y.toFixed(2) : null, n: r.buf.length, fin: r.fin, ind: r.vis ? r.vis.L.indL.some(m => m.emissiveIntensity > 0) || r.vis.blinkOn : false })) }),
   mpHost: () => mpHost(), mpJoin: code => { $('mpcode').value = code; return mpJoin(); }, mpLeave: () => mpLeave(), mpName: n => { $('mpname').value = n; $('mpname').oninput(); },
-  seat: SEAT, gfx, upscale(u) { gfx.up = u; gfx.scale = 1; GAME.dyn = null; gfx.setQuality(gfx.q); resize(); }, lite(v) { GAME.forceLite = v; }, mpFinish(t) { GAME.player.finished = true; GAME.player.finishT = t; if (!GAME.result) GAME.result = { winner: GAME.player, t }; }, cams: () => CAMS.map((c, i) => ({ i, name: c.name, skip: !!c[GAME.carId]?.skip })),
+  seat: SEAT, trafficOff() { GAME.traffic?.dispose(); GAME.traffic = null; }, gfx, upscale(u) { gfx.up = u; gfx.scale = 1; GAME.dyn = null; gfx.setQuality(gfx.q); resize(); }, lite(v) { GAME.forceLite = v; }, mpFinish(t) { GAME.player.finished = true; GAME.player.finishT = t; if (!GAME.result) GAME.result = { winner: GAME.player, t }; }, cams: () => CAMS.map((c, i) => ({ i, name: c.name, skip: !!c[GAME.carId]?.skip })),
   pick(nx, ny) {   // debug: which car mesh is under a screen point (NDC)
     const rc = new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(nx, ny), camera);
     const inv = GAME.player.vis.root.matrixWorld.clone().invert(); return rc.intersectObject(GAME.player.vis.root, true).slice(0, 4).map(h => ({ p: h.point.clone().applyMatrix4(inv).toArray().map(x => +x.toFixed(3)), nrm: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).transformDirection(inv).toArray().map(x => +x.toFixed(3)) : null, uv: h.uv ? [h.uv.x, h.uv.y].map(x => +x.toFixed(3)) : null, n: h.object.name, m: (Array.isArray(h.object.material) ? h.object.material[0] : h.object.material).name || h.object.material.type, op: h.object.material.opacity, tr: h.object.material.transparent, d: +h.distance.toFixed(2) }));

@@ -5,6 +5,7 @@ const W = 256, H = 152, BINS = 160;   // map covers the glass: z across, y up
 export const WIPER = [['auto', 'Авто'], ['off', 'Выкл'], ['int', 'Интервал'], ['low', '1 скорость'], ['high', '2 скорость']];
 const REST = 0.075, END = Math.PI - 0.16, h1 = x => { const s = Math.sin(x * 127.1) * 43758.5453; return s - Math.floor(s); };
 const u0 = w => w.phase * 6.283;
+const DUST = new THREE.Color(0x6b6152), SALT = new THREE.Color(0xa9afb4);   // road dust, and the grey-white film of salt and melted snow in winter
 export class Windscreen {
   constructor(vis, cfg = null) {
     Object.assign(this, { Z0: -0.74, Z1: 0.74, Y0: 0.945, Y1: 1.355, LEN: 0.68, cfg }); this.vis = vis; this.mode = 'auto'; this.phase = 0; this.moving = false; this.pause = 0; this.washT = 0; this.passes = 0;
@@ -55,7 +56,7 @@ export class Windscreen {
           for (int k = 0; k < 3; k++) { vec2 d = k == 0 ? d1 : k == 1 ? d2 : d3; vec3 dc = mix(uGnd, uSky, clamp(d.x, 0.0, 1.0)) + max(0.0, d.x - 1.0) * uSky; dc = mix(dc, vec3(0.93, 0.95, 0.98) * uLit, uSnow); float da2 = d.y * mix(1.0, 1.15, uSnow); c = mix(c, dc, da2 / max(0.001, da2 + a * (1.0 - da2))); a = da2 + a * (1.0 - da2); }
           a = max(a, m.a * 0.10); if (a < 0.006) discard; gl_FragColor = vec4(c, a); #include <colorspace_fragment>
         }`.replace(' #include <colorspace_fragment>', '\n#include <colorspace_fragment>\n') });
-    const film = this.film = new THREE.Mesh(g, this.mat); film.renderOrder = 4; film.raycast = () => {}; hold.add(film);
+    const film = this.film = new THREE.Mesh(cfg ? this.single(g) : g, this.mat); film.renderOrder = 4; film.raycast = () => {}; hold.add(film);
     // the wiper itself: arm and blade rebuilt every frame on the curved glass
     const rub = new THREE.MeshStandardMaterial({ color: 0x0b0c0d, roughness: 0.6 }), ring = n => { const b = new THREE.BufferGeometry(), idx = []; b.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 4 * 3), 3)); for (let k = 0; k < n - 1; k++) for (let s = 0; s < 4; s++) { const a = k * 4 + s, c = k * 4 + (s + 1) % 4; idx.push(a, a + 4, c, c, a + 4, c + 4); } idx.push(0, 1, 2, 0, 2, 3); const e = (n - 1) * 4; idx.push(e, e + 2, e + 1, e, e + 3, e + 2); b.setIndex(idx); return b; };
     rub.side = THREE.DoubleSide; this.nB = 16;
@@ -64,6 +65,18 @@ export class Windscreen {
       const n = 25, pos = [], ix = []; for (let k = 0; k < n; k++) { const z = -0.66 + 1.32 * k / (n - 1); for (const l of [-0.03, 0.062]) { const q = this.at(z, l); pos.push(q.x - 0.007, q.y - 0.010, q.z); } if (k) ix.push(k * 2 - 2, k * 2, k * 2 - 1, k * 2 - 1, k * 2, k * 2 + 1); }
       const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); b.setIndex(ix); b.computeVertexNormals(); const m = new THREE.Mesh(b, new THREE.MeshStandardMaterial({ color: 0x08090a, roughness: 0.5, side: THREE.DoubleSide })); m.userData.own = true; hold.add(m); }
     this.pose(0);
+  }
+  // some models have pieces of the glass twice, one over another: dirt and drops were drawn double there and stood out as rectangles.
+  // Seen from the front, every triangle is cut by all the bigger ones before it, so that each spot is covered once
+  single(g) {
+    const p = g.attributes.position.array, n = p.length / 9, T = []; if (n > 4000) return g;
+    const area = P => { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += a[2] * b[1] - b[2] * a[1]; } return s / 2; };
+    for (let t = 0; t < n; t++) { const v = [0, 1, 2].map(k => [p[t * 9 + k * 3], p[t * 9 + k * 3 + 1], p[t * 9 + k * 3 + 2]]); let d = area(v); if (d < 0) { v.reverse(); d = -d; } if (d < 1e-7) continue; const z = v.map(q => q[2]), y = v.map(q => q[1]); T.push({ v, d, b: [Math.min(...z), Math.max(...z), Math.min(...y), Math.max(...y)] }); }
+    T.sort((x, y) => y.d - x.d); const out = [], cut = (P, a, b) => { const I = [], O = [], f = q => (b[2] - a[2]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[2] - a[2]); for (let i = 0; i < P.length; i++) { const q = P[i], r = P[(i + 1) % P.length], u = f(q), w = f(r); (u >= 0 ? I : O).push(q); if ((u >= 0) !== (w >= 0)) { const k = u / (u - w), m = [0, 1, 2].map(c => q[c] + (r[c] - q[c]) * k); I.push(m); O.push(m); } } return [I, O]; };
+    T.forEach((t, i) => { let R = [t.v]; for (let j = 0; j < i && R.length; j++) { const K = T[j]; if (K.b[0] >= t.b[1] || K.b[1] <= t.b[0] || K.b[2] >= t.b[3] || K.b[3] <= t.b[2]) continue; const next = []; for (let P of R) { for (let e = 0; e < 3 && P.length > 2; e++) { const [I, O] = cut(P, K.v[e], K.v[(e + 1) % 3]); if (O.length > 2 && Math.abs(area(O)) > 2e-7) next.push(O); P = I; } } R = next; } if (R.length !== 1 || R[0] !== t.v) this.doubled = (this.doubled || 0) + 1; for (const P of R) for (let k = 1; k + 1 < P.length; k++) out.push(...P[0], ...P[k], ...P[k + 1]); });
+    // the inner and the outer face of the pane are a few millimetres apart: everything goes onto the outer one, or slits would open between the pieces
+    for (let k = 0; k < out.length; k += 3) { const x = this.at(out[k + 2], (out[k + 1] - this.Y0) / (this.Y1 - this.Y0) * this.LEN).x; if (Math.abs(x - out[k]) < 0.06) out[k] = x; }
+    const r = new THREE.BufferGeometry(); r.setAttribute('position', new THREE.Float32BufferAttribute(out, 3)); return r;
   }
   // the glass as plain float triangles (the model shares and packs its vertex data)
   plain(g) { const p = g.attributes.position, ix = g.index, n = ix ? ix.count : p.count, a = new Float32Array(n * 3); for (let k = 0; k < n; k++) { const j = ix ? ix.getX(k) : k; a[k * 3] = p.getX(j); a[k * 3 + 1] = p.getY(j); a[k * 3 + 2] = p.getZ(j); } const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.BufferAttribute(a, 3)); return q; }
@@ -119,8 +132,10 @@ export class Windscreen {
   }
   // muddy water past the edge of the blade runs down the glass in threads
   runDown() { const D = this.data; for (let j = 0; j < H - 1; j++) for (let i = 0; i < W; i++) { const p = (j * W + i) * 4, q = p + W * 4; if (D[q + 2] < 40 || D[q + 3] < 60 || h1(i * 3.7) < 0.55 || this.arms.some(A => { const k = q; return A.polar[k + 1] < A.polar[k + 3] && A.polar[k + 1] > A.polar[k + 2]; })) continue; const m = D[q + 2] * 0.35; D[q + 2] -= m * 0.8; D[p + 2] = Math.min(235, D[p + 2] + m * 0.75); D[p + 3] = Math.max(D[p + 3], 120); } this.dirtyTex = true; }
-  addDirt(d) { if (!this.ok || d <= 0) return; for (let i = 0; i < W * H; i++) this.dirtF[i] = Math.min(1, this.dirtF[i] + d * (0.65 + 0.7 * h1(i * 0.013))); this.dirtyTex = true; }
-  setDirt(v) { if (!this.ok) return; for (let i = 0; i < W * H; i++) { this.dirtF[i] = v * (0.65 + 0.5 * h1(i * 0.013)); this.res[i] = 0; this.data[i * 4 + 2] = 0; } this.dirtyTex = true; }
+  // how unevenly the dirt lands: soft blotches, no edges
+  blot() { if (this._bl) return this._bl; const b = this._bl = new Float32Array(W * H), f = (x, y, s) => { const a = Math.floor(x), c = Math.floor(y), u = x - a, v = y - c, p = u * u * (3 - 2 * u), q = v * v * (3 - 2 * v), h = (m, n) => h1(m * 12.7 + n * 78.3 + s); return (h(a, c) * (1 - p) + h(a + 1, c) * p) * (1 - q) + (h(a, c + 1) * (1 - p) + h(a + 1, c + 1) * p) * q; }; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) b[j * W + i] = 0.6 * f(i * 0.09, j * 0.12, 1.3) + 0.4 * f(i * 0.31, j * 0.4, 7.9); return b; }
+  addDirt(d) { if (!this.ok || d <= 0) return; const b = this.blot(); if (this.winter) d *= 0.4; const top = this.winter ? 0.45 : 1; for (let i = 0; i < W * H; i++) if (this.dirtF[i] < top) this.dirtF[i] = Math.min(top, this.dirtF[i] + d * (0.65 + 0.7 * b[i])); this.dirtyTex = true; }
+  setDirt(v) { if (!this.ok) return; const b = this.blot(); for (let i = 0; i < W * H; i++) { this.dirtF[i] = v * (0.65 + 0.5 * b[i]); this.res[i] = 0; this.data[i * 4 + 2] = 0; } this.dirtyTex = true; }
   clean(z, y, r) { if (!this.ok) return; const { Z0, Z1, Y0, Y1 } = this; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const dz = Z0 + (Z1 - Z0) * i / W - z, dy = (Y0 + (Y1 - Y0) * j / H - y) * 1.65; if (dz * dz + dy * dy < r * r) { const k = j * W + i; this.dirtF[k] *= 0.8; this.res[k] *= 0.8; this.data[k * 4 + 2] *= 0.8; } } this.dirtyTex = true; }
   washer() { if (this.ok) { this.washT = 2.4; this.wetT = 7; this.extra = 4; if (!this.moving) this.start(); } }
   isDry(rain) { return !rain && !(this.wetT > 0); }
@@ -140,7 +155,7 @@ export class Windscreen {
       if (this.phase >= 1) { this.moving = false; this.passes++; this.pause = 3.6; if (this.extra > 0) this.extra--; onTurn && onTurn(1, this.isDry(rain)); }
     }
     if (this.dirtyTex) { for (let i = 0; i < W * H; i++) D[i * 4 + 1] = Math.min(255, this.dirtF[i] * 255); this.tex.needsUpdate = true; this.dirtyTex = false; }
-    const u = this.mat.uniforms; u.uT.value += dt; u.uFlow.value = Math.min(1.6, 0.15 + v * 0.03); u.uSnow.value = id === 'snow' ? 1 : 0; u.uLit.value = night ? 0.10 : 0.62; u.uSky.value.setHex(night ? 0x2a2f38 : 0xb9c4cf); u.uGnd.value.setHex(night ? 0x040506 : 0x23272c);
+    this.winter = id === 'snow' || id === 'ice'; const u = this.mat.uniforms; u.uDirt.value.lerp(this.winter ? SALT : DUST, Math.min(1, dt * 0.4)); u.uT.value += dt; u.uFlow.value = Math.min(1.6, 0.15 + v * 0.03); u.uSnow.value = id === 'snow' ? 1 : 0; u.uLit.value = night ? 0.10 : 0.62; u.uSky.value.setHex(night ? 0x2a2f38 : 0xb9c4cf); u.uGnd.value.setHex(night ? 0x040506 : 0x23272c);
   }
   stats() { let w = 0, d = 0, s = 0, n = 0; for (let i = 0; i < W * H; i++) { const A = this.arms[0], a = A.polar[i * 4], r = A.polar[i * 4 + 1], r0 = A.polar[i * 4 + 2], r1 = A.polar[i * 4 + 3]; if (a < A.rest + 0.05 || a > A.end - 0.05 || r < r0 + 0.01 || r > r1 - 0.01) continue; w += this.data[i * 4]; d += this.dirtF[i] * 255; s += this.data[i * 4 + 2]; n++; } return { drops: w / n / 255, film: d / n / 255, smear: s / n / 255 }; }
 }

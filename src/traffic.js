@@ -19,7 +19,7 @@ function unpack(bin) {
 }
 const KINDS = unpack(trafficBin), farOf = K => { if (K.far) return K.far; const g = K.body, h = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) h.setAttribute(k, a); h.setIndex(Array.from(reduce(g.attributes.position, g.attributes.normal, g.index.array, 0.010))); h.boundingSphere = g.boundingSphere; return K.far = h; }, MASS = [1650, 1630, 2450, 2560];
 function paintMaterial() {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.3, envMapIntensity: 0.9 });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.3, envMapIntensity: 0.9 }); m.defines = { ...m.defines, WX_CAR: '' };
   m.onBeforeCompile = sh => {
     sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', 'vColor = color;\n#ifdef USE_INSTANCING_COLOR\n vColor.rgb *= mix(vec3(1.0), instanceColor.rgb, step(0.985, color.g));\n#endif').replace('#include <common>', '#include <common>\nvarying float vPt;').replace('#include <begin_vertex>', 'vPt = step(0.985, color.g);\n#include <begin_vertex>');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPt;').replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n { float l = vColor.g; if (vPt < 0.5) { roughnessFactor = l < 0.04 ? 0.85 : l < 0.09 ? 0.06 : 0.45; } }').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n if (vPt < 0.5) metalnessFactor = vColor.g < 0.04 ? 0.0 : vColor.g < 0.09 ? 0.5 : 0.7;');
