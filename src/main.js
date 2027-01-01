@@ -28,6 +28,11 @@ import { Graphics, QUALITY, cloudDome } from './gfx.js';
 import { UPSCALE } from './upscale.js';
 import { AstanaTrack } from './astana/city.js';
 import { LM, TOUR } from './astana/geo.js';
+// every file carries the number of its contents, so a browser never mixes an old one with the new game (only on the site: other hosts may not take a query)
+const SITE = /\.github\.io$/.test(location.hostname), fileUrl = f => SITE && __FILES__[f] ? `${f}?v=${__FILES__[f]}` : f;
+{ const show = () => { const c = document.getElementById('ccredit'); if (!c || document.getElementById('gver')) return; const d = document.createElement('div'); d.id = 'gver'; d.className = 'credit'; d.textContent = `Версия ${__DAY__} · ${__VER__}`; c.after(d); }; if (document.readyState === 'loading') addEventListener('DOMContentLoaded', show); else show();
+  // an old page that was kept by the browser notices that a newer one is out and opens it, once
+  if (SITE) fetch('index.html?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { const v = (t.match(/game\.js\?v=([0-9a-f]+)/) || [])[1]; let was = null; try { was = sessionStorage.getItem('upd'); } catch (e) { return; } if (!v || v === __VER__ || was === v) return; sessionStorage.setItem('upd', v); const u = new URL(location.href); u.searchParams.set('v', v); location.replace(u); }).catch(() => {}); }
 MAPS.astana = AstanaTrack;
 
 const $ = id => document.getElementById(id);
@@ -382,7 +387,7 @@ function loadGlb0(id, C) {
   const parseBuf = (buf, res, rej) => { const cib = window.createImageBitmap; window.createImageBitmap = undefined;
     try { new GLTFLoader().parse(buf, '', g => res(g.scene), rej); } finally { window.createImageBitmap = cib; } };
   const viaScript = () => new Promise((res, rej) => {
-    const sc = document.createElement('script'); sc.src = C.file; sc.async = true;
+    const sc = document.createElement('script'); sc.src = fileUrl(C.file); sc.async = true;
     sc.onload = () => {
       try {
         const bin = atob(window[C.glob]); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); window[C.glob] = null;
@@ -393,7 +398,7 @@ function loadGlb0(id, C) {
     };
     sc.onerror = () => { rej(new Error(C.file + ' не загрузился')); }; document.head.appendChild(sc);
   });
-  return fetch(C.glb).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+  return fetch(fileUrl(C.glb)).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
     .then(buf => new Promise((res, rej) => parseBuf(buf, res, rej)))
     .catch(() => viaScript());
 }
@@ -905,7 +910,7 @@ function tick(dt) {
 const fmtT = t => t == null ? '—' : (t >= 60 ? `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}` : t.toFixed(2)).replace('.', ',');
 
 // ---------- render loop ----------
-{ const sc = document.createElement('script'); sc.src = 'sounds.js'; sc.async = true; sc.onload = () => audio.arrived(); document.head.appendChild(sc); }
+{ const sc = document.createElement('script'); sc.src = fileUrl('sounds.js'); sc.async = true; sc.onload = () => audio.arrived(); document.head.appendChild(sc); }
 let adminTick = null; let last = performance.now(), fpsAcc = 0, fpsN = 0, fps = 60;
 // Frame pacing: a 120 or 144 Hz screen would otherwise make the graphics chip do two or three times the work (heat, fan, a choppy stream).
 // Every n-th screen refresh is used, so motion stays even. Menu and pause need only a few frames a second.
