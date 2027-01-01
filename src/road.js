@@ -21,7 +21,7 @@ function roadTexture() {
   g.fillRect(6, 0, 5, 512); g.fillRect(245, 0, 5, 512);
   g.fillRect(126, 0, 4.5, 128);
   const t = new THREE.CanvasTexture(c);
-  t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 

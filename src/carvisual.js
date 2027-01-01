@@ -744,7 +744,7 @@ export class CarVisual {
     this.dirt.night = night; this.dirt.update(car, dt, this.root);
     if (dt > 0 && car.misfire > 0) { const j = car.misfire * 0.0035 * Math.max(0.25, 1 - car.speed / 12); this.roll += (Math.random() - 0.5) * j; this.pitch += (Math.random() - 0.5) * j * 0.5; }   // the body shivers on an uneven idle
     if (dt > 0) this.updateDebris(dt);
-    if (this.bumpers && !this.bumpers.F.on) fog = false;   // the fog lamps left with the bumper
+    if (this.bumpers && !this.bumpers.F.on && !this.fogInLamp) fog = false;   // the fog lamps left with the bumper
     if (this.doors && car.speed > 2.5) this.doors = false;
     if (this.trunk && car.speed > 2.5) this.trunk = false; if (this.hood && car.speed > 2.5) this.hood = false;
     this.doorA += ((this.doors ? 1 : 0) - this.doorA) * Math.min(1, dt * 3.5);
@@ -764,7 +764,7 @@ export class CarVisual {
     if (this.plateMats) em(this.plateMats, lights ? 0.8 : 0);
     em(this.L.high, lights && high ? 2.8 * k : 0);
     const bk = this.meta ? 1.5 : 2.2;   // added cars: deep red LEDs, not blown out to orange
-    em(this.L.tail, braking ? bk * k : (lights ? 0.45 : 0));
+    em(this.L.tail, braking && !this.tailOwn ? bk * k : (lights ? 0.45 : 0));
     em(this.L.brake, braking ? bk * k : 0);
     em(this.L.rev, car.reverse ? 1.6 * k : 0);
     em(this.L.fog, fog ? 3.2 * k : 0);

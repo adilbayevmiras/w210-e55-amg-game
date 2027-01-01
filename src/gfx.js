@@ -140,8 +140,8 @@ export class Graphics {
   }
   // dynamic resolution: drop the render scale when frames get slow, raise it again when there is headroom
   setScale(s) {
-    // never below 1.35 (phones) or 1.25 device pixels per CSS pixel (or the full screen resolution if that is lower): under that phones show blocks
-    const full = this.ratio(), low = Math.max(0.6, Math.min(1, (matchMedia('(pointer: coarse)').matches ? 1.35 : this.k() < 1 ? 1.0 : 1.25) / (full * this.k()))); s = Math.max(low, Math.min(1, s)); this.atFloor = s <= low + 0.01; if (Math.abs(s - (this.scale || 1)) < 0.01) return; this.scale = s;
+    // never below 1.6 (phones; 1.35 if the phone really cannot cope) or 1.25 device pixels per CSS pixel (or the full screen resolution if that is lower): under that phones show blocks
+    const touch = matchMedia('(pointer: coarse)').matches, full = this.ratio(), low = Math.max(0.6, Math.min(1, (touch ? (this.dire ? 1.35 : 1.6) : this.k() < 1 ? 1.0 : 1.25) / (full * this.k()))); s = Math.max(low, Math.min(1, s)); this.atFloor = s <= low + 0.01; this.atMin = this.atFloor && (!touch || !!this.dire); if (Math.abs(s - (this.scale || 1)) < 0.01) return; this.scale = s;
     this.resize(innerWidth, innerHeight);
   }
   setSpeed(v) { if (this.finish) this.finish.material.uniforms.speed.value = v; }

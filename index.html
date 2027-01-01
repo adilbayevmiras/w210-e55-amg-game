@@ -174,6 +174,12 @@ body.lm #offroad{display:none!important}
   #spd{font-size:40px}.cluster{padding:6px 12px 8px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+#seatbtn{position:fixed;right:10px;top:calc(max(10px,env(safe-area-inset-top)) + 112px);z-index:3}
+#seatui{position:fixed;right:10px;top:calc(max(10px,env(safe-area-inset-top)) + 100px);z-index:5;width:min(290px,calc(100vw - 20px));box-sizing:border-box;max-height:calc(100dvh - max(10px,env(safe-area-inset-top)) - 110px);overflow-y:auto;padding:12px;border-radius:16px;background:rgba(10,12,18,.9);border:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+@media (min-width:1001px) and (min-height:501px){#seatbtn{top:calc(max(10px,env(safe-area-inset-top)) + 100px)}#seatui{top:calc(max(10px,env(safe-area-inset-top)) + 146px)}}
+#seatui .chip{padding:0 10px;font-size:12px}.seathint{font-size:12px;line-height:1.35;color:#c3cad4}
+@media (max-height:460px){#seatui{top:calc(max(10px,env(safe-area-inset-top)) + 52px);right:118px;max-height:calc(100dvh - 70px);gap:4px;padding:10px}.seathint{display:none}}
+body.washing #seatbtn{display:none}
 #washgo{position:fixed;left:50%;bottom:32%;transform:translateX(-50%);z-index:30;height:54px;padding:0 26px;border-radius:16px;border:0;background:#1b78e0;color:#fff;font:800 18px Montserrat,Arial,sans-serif;cursor:pointer}
 #washgo[hidden]{display:none}
 #washui{display:none;position:fixed;left:14px;bottom:14px;z-index:30;width:min(360px,calc(100vw - 28px));padding:14px;border-radius:18px;background:rgba(10,14,20,.86);border:1px solid var(--line);color:#eef3f8;touch-action:none}
@@ -215,6 +221,8 @@ body.washing #washui{display:block}body.washing .hud,body.washing .top,body.wash
   </div>
 </div>
 
+<button id="seatbtn" class="sw" hidden>Посадка</button>
+<div id="seatui" hidden></div>
 <button id="washgo" hidden>Помыть машину</button>
 <div id="washui"><div class="chips" id="washtools"></div><div id="washbars"></div><div id="washtip"></div><button class="chip sel" id="washdone">Готово, выезжаю</button></div>
 <div class="hud">
@@ -310,6 +318,6 @@ body.washing #washui{display:block}body.washing .hud,body.washing .top,body.wash
     <p style="margin-top:12px">На телефоне — кнопки на экране. Нажмите, чтобы продолжить.</p>
   </div>
 </div>
-<script src="game.js?v=d7a69be6"></script>
+<script src="game.js?v=01c28718"></script>
 </body>
 </html>

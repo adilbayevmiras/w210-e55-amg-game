@@ -25,14 +25,32 @@ export class EngineAudio {
   }
   // cuts from real recordings (sounds.js): each loop is one steady engine speed; the turn-signal relay has its own click and clack
   static unpack(b, c, rate) { const u = atob(b), n = u.length, B = c.createBuffer(1, n, rate), d = B.getChannelData(0); for (let i = 0; i < n; i++) { const v = (u.charCodeAt(i) / 255 - 0.5) * 2; d[i] = Math.sign(v) * (Math.pow(256, Math.abs(v)) - 1) / 255; } return B; }
-  real(id) { const S = window.QALA_SND; id = EngineAudio.PROFILES[id]?.rec || id; if (!S || !S.loops[id]) return null; return S.loops[id].map(([r, b]) => [r, EngineAudio.unpack(b, this.ctx, S.sr)]); }
+  // A recording of 0.6 s played in a circle is heard as a machine: the same bump comes back again and again. Here it is taken apart into engine cycles
+  // (two turns of the crank) and laid out anew for several seconds: cycles follow in a changing order, joined in phase, each a little louder or softer.
+  static live(d, rpm, sr, sec, rnd) {
+    const N = d.length, m = Math.max(1, Math.round(N / (120 / rpm * sr))), C = N / m, K = Math.max(4, Math.round(sec * sr / C)), n = Math.round(K * C), W = Math.round(Math.min(C * 0.45, sr * 0.022)), out = new Float32Array(n + W), at = i => d[((i % N) + N) % N], run = () => 1 + Math.floor(rnd() * Math.max(2, 0.16 * sr / C));
+    let src = Math.floor(rnd() * m) * C, left = run(), g = 1, g1 = 1;
+    for (let k = 0; k < K + 1; k++) {
+      const o0 = Math.round(k * C), o1 = Math.min(n + W, Math.round((k + 1) * C)); g = g1; g1 = 1 + (rnd() - 0.5) * 0.11;
+      if (left-- <= 0 && m > 1) { left = run(); let best = -2, bo = src; const from = Math.round(src); for (let t = 0; t < 5; t++) { const base = Math.floor(rnd() * m) * C, lag = Math.round(C * 0.05); for (let q = -lag; q <= lag; q += Math.max(1, lag >> 3)) { const b = Math.round(base + q); if (Math.abs(((b - from) % N + N) % N) < C * 0.3) continue; let x = 0, e = 1e-9, f = 1e-9; for (let i = 0; i < W; i += 3) { const u = at(from + i), v = at(b + i); x += u * v; e += u * u; f += v * v; } const r = x / Math.sqrt(e * f); if (r > best) { best = r; bo = b; } } }
+        const r = Math.max(0, Math.min(1, best)); for (let i = 0; i < W && o0 + i < o1; i++) { const u = i / W, b = u * u * (3 - 2 * u), a = 1 - b, c = 1 / Math.sqrt(a * a + b * b + 2 * a * b * r); out[o0 + i] = (at(from + i) * a + at(bo + i) * b) * c * (g + (g1 - g) * i / C); } src = bo; for (let i = W; o0 + i < o1; i++) out[o0 + i] = at(Math.round(src) + i) * (g + (g1 - g) * i / C); }
+      else for (let i = 0; o0 + i < o1; i++) out[o0 + i] = at(Math.round(src) + i) * (g + (g1 - g) * i / C);
+      src += C;
+    }
+    for (let i = 0; i < W; i++) { const u = i / W; out[i] = out[i] * u + out[n + i] * (1 - u); } return out.subarray(0, n);
+  }
+  // both ears get their own order of cycles: the beat stays in the middle, the breath of the exhaust becomes wide
+  wide(rpm, d, sr, k) { let q = 7919 + k * 104729; const rnd = () => (q = (q * 16807) % 2147483647) / 2147483647, sec = rpm < 1200 ? 6 : 4, A = EngineAudio.live(d, rpm, sr, sec, rnd), B = EngineAudio.live(d, rpm, sr, sec, rnd), b = this.ctx.createBuffer(2, A.length, sr), L = b.getChannelData(0), R = b.getChannelData(1); for (let i = 0; i < A.length; i++) { L[i] = 0.72 * A[i] + 0.34 * B[i]; R[i] = 0.34 * A[i] + 0.72 * B[i]; } return b; }
+  // which recordings make the scale of one engine: closer neighbours, so none of them is bent far from its own pitch
+  static SETS = { w210: [['w210', 680], ['maybach', 1300], ['maybach', 2000], ['w210', 2900], ['w210', 3800], ['w210', 4900]] };
+  real(id) { const S = window.QALA_SND; id = EngineAudio.PROFILES[id]?.rec || id; if (!S || !S.loops[id]) return null; const L = (EngineAudio.SETS[id] || []).map(([k, r]) => S.loops[k]?.find(q => q[0] === r)).filter(Boolean); return (L.length > 2 ? L : S.loops[id]).map(([r, b], i) => [r, this.wide(r, EngineAudio.unpack(b, this.ctx, S.sr).getChannelData(0), S.sr, i)]); }
   arrived() { if (this.ctx) { this.loopId = null; this.loadLoops(); } }
   mixReal(rpm) { const L = this.loops, n = L.length, G = new Array(n).fill(0); if (rpm <= L[0].rpm) G[0] = 1; else if (rpm >= L[n - 1].rpm) G[n - 1] = 1; else for (let i = 0; i < n - 1; i++) if (rpm < L[i + 1].rpm) { const k = Math.log(rpm / L[i].rpm) / Math.log(L[i + 1].rpm / L[i].rpm), q = k * k * (3 - 2 * k); G[i] = Math.cos(q * Math.PI / 2); G[i + 1] = Math.sin(q * Math.PI / 2); break; } return G; }
   // exhaust loops for this engine; the Huracan keeps its own voice
   loadLoops() {
     const id = Object.keys(EngineAudio.PROFILES).find(k => EngineAudio.PROFILES[k] === this.prof), X = { w210: { cyl: 8, pipe: [2.55, 2.95], bright: 0.42, gain: 1.0 }, gt3: { cyl: 8, pipe: [1.5, 1.7], bright: 0.85, gain: 1.25 }, x7: { cyl: 8, pipe: [2.6, 2.7], bright: 0.4, gain: 0.8 }, w220: { cyl: 8, pipe: [2.9, 3.1], bright: 0.36, gain: 1.0 }, m5e39: { cyl: 8, pipe: [2.5, 2.7], bright: 0.5, gain: 1.05 }, maybach: { cyl: 8, pipe: [3.2, 3.5], bright: 0.15, gain: 0.45 }, lc300: { cyl: 6, pipe: [2.9, 3.0], bright: 0.3, gain: 0.7 }, huracan: { cyl: 10, pipe: [1.45, 1.55], bright: 0.95, gain: 1.15 }, camry: { cyl: 4, pipe: [3.1, 3.1], bright: 0.2, gain: 0.5 }, tucson: { cyl: 4, pipe: [2.9, 2.9], bright: 0.2, gain: 0.48 } }[id];
     if (this.loopId === id) return; this.loopId = id; if (this.loops) for (const l of this.loops) { try { l.s.stop(); } catch (e) {} l.s.disconnect(); } this.loops = null; this.xcfg = X; if (!X) return;
-    const real = this.real(id); if (real) { this.realOn = true; const c = this.ctx; this.loops = real.map(([rpm, buf]) => { const s = c.createBufferSource(), g = c.createGain(); s.buffer = buf; s.loop = true; g.gain.value = 0; s.connect(g); g.connect(this.exIn); s.start(); return { s, g, rpm }; }); return; } this.realOn = false;
+    const real = this.real(id); if (real) { this.realOn = true; const c = this.ctx; this.loops = real.map(([rpm, buf]) => { const s = c.createBufferSource(), g = c.createGain(); s.buffer = buf; s.loop = true; g.gain.value = 0; s.connect(g); g.connect(this.exIn); s.start(0); return { s, g, rpm }; }); return; } this.realOn = false;
     const c = this.ctx, rate = 32000; this.loops = BANDS.map((rpm, i) => { const r = renderLoop({ rpm, cyl: X.cyl, pipe: X.pipe, bright: X.bright, rate, cycles: rpm < 1000 ? 8 : 14, seed: 11 + i * 97 }), b = c.createBuffer(2, r.N, rate); b.getChannelData(0).set(r.L); b.getChannelData(1).set(r.R); const s = c.createBufferSource(); s.buffer = b; s.loop = true; const g = c.createGain(); g.gain.value = 0; s.connect(g); g.connect(this.exIn); s.start(0, Math.random() * r.N / rate); return { s, g, rpm }; });
   }
   // crackle in the exhaust when the throttle shuts at high revs
@@ -54,6 +72,8 @@ export class EngineAudio {
     // sampled exhaust path: load-dependent low-pass, body boom, gentle limiter
     this.exIn = c.createGain(); this.exLP = c.createBiquadFilter(); this.exLP.type = 'lowpass'; this.exLP.frequency.value = 900; this.exLP.Q.value = 0.5; this.exLow = c.createBiquadFilter(); this.exLow.type = 'peaking'; this.exLow.frequency.value = 95; this.exLow.Q.value = 0.9; this.exLow.gain.value = 5; this.exG = c.createGain(); this.exG.gain.value = 0;
     const lim = c.createDynamicsCompressor(); lim.threshold.value = -12; lim.ratio.value = 6; lim.attack.value = 0.004; lim.release.value = 0.12; this.exIn.connect(this.exLP); this.exLP.connect(this.exLow); this.exLow.connect(this.exG); this.exG.connect(lim); lim.connect(this.master);
+    // the street answers: first echo from the road and the walls, then a short tail; almost nothing of it reaches the cabin
+    { const n = Math.round(c.sampleRate * 0.34), ir = c.createBuffer(2, n, c.sampleRate); for (let ch = 0; ch < 2; ch++) { const q = ir.getChannelData(ch); let lp = 0; for (let i = 0; i < n; i++) { const t = i / c.sampleRate; lp += ((Math.random() * 2 - 1) - lp) * (0.5 * Math.exp(-t * 6) + 0.06); q[i] = t < 0.009 ? 0 : lp * Math.exp(-t / 0.075) * 0.5; } for (const [t, a] of [[0.0043, 0.5], [0.0117, -0.28], [0.0231, 0.22], [0.0412, -0.15]]) q[Math.round((t + ch * 0.0009) * c.sampleRate)] += a; } const cv = c.createConvolver(); cv.buffer = ir; this.room = c.createGain(); this.room.gain.value = 0.3; lim.connect(cv); cv.connect(this.room); this.room.connect(this.master); }
     const mk = (type, mult, gain) => { const o = c.createOscillator(); o.type = type; const g = c.createGain(); g.gain.value = gain; o.connect(g); g.connect(this.eng); o.start(); this.oscs.push({ o, mult, g }); };
     mk('sawtooth', 1.0, 0.55);   // firing order (4th)
     mk('sawtooth', 0.5, 0.35);   // bank burble (2nd)
@@ -104,13 +124,16 @@ export class EngineAudio {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, f = Math.max(20, rpm / 60 * (this.prof.ord || 4));
     for (const s of this.oscs) s.o.frequency.setTargetAtTime(f * s.mult, t, 0.015);
+    // the foot is never a switch: gas opens in about a tenth of a second and closes slower; the revs of a live engine wander a little, most of all at idle
+    const dt = Math.min(0.1, Math.max(0.001, t - (this.t0 ?? t))); this.t0 = t; this.foot = (this.foot ?? 0) + (thr - (this.foot ?? 0)) * (1 - Math.exp(-dt / (thr > (this.foot ?? 0) ? 0.09 : 0.16))); thr = this.foot; this.wn = (this.wn || 0) * Math.exp(-dt * 2.2) + (Math.random() - 0.5) * Math.sqrt(dt) * 1.6; const live = rpm * (1 + this.wn * (0.0035 + 0.011 * Math.max(0, 1 - rpm / 1500)) * (1 - 0.6 * thr));
+    if (this.room) this.room.gain.setTargetAtTime(this.cabin ? 0.04 : 0.3, t, 0.1);
     const load = 0.25 + 0.75 * thr, Pp = this.prof;
     if (this.loops) {   // sampled exhaust carries the sound, the oscillator stack only adds a little edge
-      const G = this.realOn ? this.mixReal(rpm) : bandGains(rpm); this.loops.forEach((l, i) => { l.s.playbackRate.setTargetAtTime(Math.max(0.3, rpm / l.rpm), t, 0.02); l.g.gain.setTargetAtTime(G[i], t, 0.04); });
+      const G = this.realOn ? this.mixReal(rpm) : bandGains(rpm); this.loops.forEach((l, i) => { l.s.playbackRate.setTargetAtTime(Math.max(0.3, (this.realOn ? live : rpm) / l.rpm), t, 0.02); l.g.gain.setTargetAtTime(G[i], t, 0.04); });
       this.exG.gain.setTargetAtTime(this.xcfg.gain * (this.cabin ? 0.5 : 0.95) * (0.42 + 0.58 * thr) * (0.62 + 0.5 * Math.min(1, rpm / Pp.rpmN)), t, 0.05); this.exLP.frequency.setTargetAtTime((this.cabin ? 0.45 : 1) * ((this.realOn ? 900 : 420) + 700 * this.xcfg.bright + (this.realOn ? 3200 : 1500 + 2600 * this.xcfg.bright) * thr + rpm * 0.16), t, 0.05);
       if (this.pT > 0.7 && thr < 0.15 && rpm > 3000 && this.xcfg.bright > 0.35) this.pops(rpm); this.pT += (thr - this.pT) * 0.25;
     }
-    this.eng.gain.setTargetAtTime((this.loops ? (this.realOn ? 0.03 : 0.10) : 1) * Pp.gain * load * (0.55 + 0.45 * Math.min(rpm / Pp.rpmN, 1.1)), t, 0.05);
+    this.eng.gain.setTargetAtTime((this.loops ? (this.realOn ? 0 : 0.10) : 1) * Pp.gain * load * (0.55 + 0.45 * Math.min(rpm / Pp.rpmN, 1.1)), t, 0.05);
     this.lp.frequency.setTargetAtTime(Pp.lp0 + Pp.lpT * thr * Math.min(1, rpm / (Pp.rpmN * 0.83)) + rpm * Pp.lpR, t, 0.05);
     this.intake.gain.setTargetAtTime(Pp.intake * thr * (rpm / Pp.rpmN) ** 1.5, t, 0.05);
     this.wind.gain.setTargetAtTime(0.10 * Math.min(1.5, (speed / 45) ** 2), t, 0.1);
